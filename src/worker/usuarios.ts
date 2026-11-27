@@ -54,14 +54,20 @@ export async function sincronizarAccess(env: Env, enviar: typeof fetch = fetch):
   if (!resposta.ok) {
     const corpo = await resposta.text();
     console.error('sincronia do Access falhou', resposta.status, corpo);
+    let codigo: number | undefined;
+    try {
+      codigo = (JSON.parse(corpo) as { errors?: { code?: number }[] }).errors?.[0]?.code;
+    } catch {
+      codigo = undefined;
+    }
     const mensagem =
-      resposta.status === 400 && corpo.includes('6111')
-        ? 'O valor gravado em CF_API_TOKEN não tem o formato de um token (copie só o texto que começa com cfut_).'
+      resposta.status === 400 && (codigo === 9106 || codigo === 6003 || corpo.includes('6111'))
+        ? 'A Cloudflare não reconheceu o valor gravado em CF_API_TOKEN como token. Grave de novo só o texto que começa com cfut_ (sem "Bearer", aspas ou espaços).'
         : resposta.status === 401 || resposta.status === 403 || corpo.includes('Authentication error')
           ? 'A Cloudflare recusou o token: confira a permissão "Access: Organizations, Identity Providers, and Groups — Editar" e a conta em "Recursos da conta".'
           : resposta.status === 404
             ? 'O grupo "Equipe Oficina" não foi encontrado no Access.'
-            : `A Cloudflare respondeu com erro ${resposta.status}.`;
+            : `A Cloudflare respondeu com erro ${resposta.status}${codigo ? ` (código ${codigo})` : ''}.`;
     return { resultado: 'falhou', mensagem };
   }
   return { resultado: 'ok', mensagem: `Grupo do Access atualizado com ${results.length} e-mail(s) ativo(s).`, emails: results.length };

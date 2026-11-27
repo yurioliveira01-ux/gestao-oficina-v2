@@ -81,6 +81,8 @@ describe('sincronia da lista de e-mails do Access', () => {
     expect((await sincronizarAccess(config, responder(403, '{"errors":[{"code":10000,"message":"Authentication error"}]}'))).mensagem).toContain('recusou o token');
     expect((await sincronizarAccess(config, responder(400, '{"errors":[{"code":6003,"error_chain":[{"code":6111}]}]}'))).mensagem).toContain('cfut_');
     expect((await sincronizarAccess(config, responder(404, '{}'))).mensagem).toContain('não foi encontrado');
+    expect((await sincronizarAccess(config, responder(400, '{"success":false,"errors":[{"code":9106,"message":"Authentication failed (status: 400)"}]}'))).mensagem).toContain('não reconheceu');
+    expect((await sincronizarAccess(config, responder(500, '{"errors":[{"code":1234}]}'))).mensagem).toContain('código 1234');
   });
 
   it('só administradores podem conferir pela tela', async () => {
