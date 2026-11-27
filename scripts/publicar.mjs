@@ -9,7 +9,7 @@
 //   (precisa de CLOUDFLARE_API_TOKEN, ou de login feito com `npx wrangler login`)
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,7 +33,7 @@ const TIPOS = {
 // 1. Build do app e do Worker.
 npx(['vite', 'build']);
 
-// 2. Arquivos do app → módulo com o conteúdo (base64), sem os mapas de depuração.
+// 2. Arquivos do app → módulos binários do Worker (sem conversão ao iniciar), sem os mapas de depuração.
 const arquivos = [];
 const percorrer = (pasta) => {
   for (const nome of readdirSync(pasta)) {
@@ -43,14 +43,19 @@ const percorrer = (pasta) => {
   }
 };
 percorrer(cliente);
-const entradas = arquivos.map((caminho) => {
+rmSync(saida, { recursive: true, force: true });
+mkdirSync(join(saida, 'estaticos'), { recursive: true });
+const entradas = arquivos.map((caminho, i) => {
   const url = '/' + relative(cliente, caminho).split(sep).join('/');
   const extensao = url.split('.').pop();
-  return [url, { tipo: TIPOS[extensao] ?? 'application/octet-stream', base64: readFileSync(caminho).toString('base64') }];
+  copyFileSync(caminho, join(saida, 'estaticos', `${i}.bin`));
+  return { url, tipo: TIPOS[extensao] ?? 'application/octet-stream', modulo: `a${i}`, arquivo: `./estaticos/${i}.bin` };
 });
-rmSync(saida, { recursive: true, force: true });
-mkdirSync(saida, { recursive: true });
-writeFileSync(join(saida, 'estaticos.js'), `export const ESTATICOS = new Map(${JSON.stringify(entradas)});\n`);
+writeFileSync(
+  join(saida, 'estaticos.js'),
+  entradas.map((e) => `import ${e.modulo} from '${e.arquivo}';`).join('\n') +
+    `\nexport const ESTATICOS = new Map([\n${entradas.map((e) => `  [${JSON.stringify(e.url)}, { tipo: ${JSON.stringify(e.tipo)}, dados: ${e.modulo} }],`).join('\n')}\n]);\n`,
+);
 
 // 3. Entrada do Worker: /api/* vai para o servidor; o resto, para as telas.
 writeFileSync(
@@ -60,15 +65,8 @@ import { ESTATICOS } from './estaticos.js';
 
 export { Sala };
 
-const decodificados = new Map();
-function corpo(url, arquivo) {
-  let bytes = decodificados.get(url);
-  if (!bytes) {
-    bytes = Uint8Array.from(atob(arquivo.base64), (c) => c.charCodeAt(0));
-    decodificados.set(url, bytes);
-  }
-  return bytes;
-}
+// Cada arquivo é um ArrayBuffer carregado pelo Worker; a resposta recebe uma cópia.
+const corpo = (arquivo) => arquivo.dados.slice(0);
 
 export default {
   async fetch(req, env, ctx) {
@@ -83,7 +81,7 @@ export default {
       arquivo = ESTATICOS.get(url);
     }
     if (!arquivo) return new Response('Não encontrado', { status: 404 });
-    return new Response(req.method === 'HEAD' ? null : corpo(url, arquivo), {
+    return new Response(req.method === 'HEAD' ? null : corpo(arquivo), {
       headers: {
         'Content-Type': arquivo.tipo,
         'Cache-Control': url.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
@@ -106,6 +104,7 @@ const config = JSON.parse(semComentarios);
 delete config.assets;
 delete config.$schema;
 config.main = 'entrada.js';
+config.rules = [{ type: 'Data', globs: ['**/*.bin'], fallthrough: false }];
 for (const banco of config.d1_databases ?? []) banco.migrations_dir = '../../migrations';
 writeFileSync(join(saida, 'wrangler.json'), JSON.stringify(config, null, 2));
 // O build do Vite deixa um redirecionamento de configuração; aqui usamos a nossa.

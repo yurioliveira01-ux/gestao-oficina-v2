@@ -251,6 +251,11 @@ class Dados {
     this.avisar();
   }
 
+  /** Para rotas próprias que devolvem { registro, seq } (ex.: envio de anexo). */
+  aplicarResposta(nome: NomeTabela, r: RespostaGravacao) {
+    this.depoisDeGravar(nome, r);
+  }
+
   private depoisDeGravar(nome: NomeTabela, r: RespostaGravacao) {
     if (r.registro) this.aplicarRegistro(nome, r.registro.id, r.registro, r.registro.versao);
     if (r.seq) this.marcar(r.seq);

@@ -9,6 +9,7 @@ import { alterar, apagar, criar, excluir, listar, nomeTabela, obter, restaurar, 
 import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
 import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
 import { sincronizarAccess } from './usuarios';
+import { baixarAnexo, enviarAnexo } from './anexos';
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
@@ -114,6 +115,13 @@ app.get('/api/backups/:nome', exigirAdministrador, async (c) => {
 });
 
 app.post('/api/usuarios/sincronizar-access', exigirAdministrador, async (c) => c.json(await sincronizarAccess(c.env)));
+
+// ---------------------------------------------------------------- anexos (arquivos no R2)
+
+app.post('/api/briefings/:id/anexos/:categoria', async (c) =>
+  c.json(await enviarAnexo(contexto(c), c.req.raw, c.req.param('id') ?? '', c.req.param('categoria') ?? ''), 201),
+);
+app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.param('id') ?? '', c.req.query('abrir') === '1'));
 
 // ---------------------------------------------------------------- registros (todas as tabelas)
 

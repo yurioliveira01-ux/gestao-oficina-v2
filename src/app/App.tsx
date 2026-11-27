@@ -11,6 +11,11 @@ import { Configuracoes } from './telas/Configuracoes';
 import { Historico } from './telas/Historico';
 import { Lixeira } from './telas/Lixeira';
 import { EmBreve } from './telas/EmBreve';
+import { SessaoContexto } from './sessao';
+import { Clientes } from './telas/Clientes';
+import { Briefings } from './telas/Briefings';
+import { Detalhamentos } from './telas/Detalhamentos';
+import { PRONTAS } from './prontas';
 
 type Sessao =
   | { estado: 'carregando' }
@@ -69,7 +74,11 @@ export function App() {
         </button>
       </TelaCentral>
     );
-  return <Estrutura usuario={sessao.usuario} modo={sessao.modo} sincroniaAccess={sessao.sincroniaAccess} />;
+  return (
+    <SessaoContexto.Provider value={sessao.usuario}>
+      <Estrutura usuario={sessao.usuario} modo={sessao.modo} sincroniaAccess={sessao.sincroniaAccess} />
+    </SessaoContexto.Provider>
+  );
 }
 
 function TelaCentral({ titulo, children }: { titulo: string; children?: ReactNode }) {
@@ -188,7 +197,7 @@ function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; 
                 <a href={`#/${t.id}`} aria-current={t.id === atual ? 'page' : undefined} onClick={() => setMenuAberto(false)}>
                   <Icone nome={t.id} />
                   <span>{t.nome}</span>
-                  {t.etapa > 1 && <span className="etapa-selo" title={`Chega na etapa ${t.etapa}`}>{t.etapa}</span>}
+                  {!PRONTAS.has(t.id) && <span className="etapa-selo" title={`Chega na etapa ${t.etapa}`}>{t.etapa}</span>}
                 </a>
               </li>
             ))}
@@ -230,6 +239,12 @@ function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual;
       return <Historico />;
     case 'lixeira':
       return <Lixeira usuario={usuario} />;
+    case 'clientes':
+      return <Clientes />;
+    case 'briefings':
+      return <Briefings />;
+    case 'detalhamentos':
+      return <Detalhamentos />;
     default:
       return <EmBreve id={id} />;
   }

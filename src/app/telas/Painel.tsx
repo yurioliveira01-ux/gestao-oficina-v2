@@ -3,6 +3,7 @@ import { NOME_PERFIL } from '../../shared/opcoes';
 import { telasDoPerfil } from '../../shared/permissoes';
 import { useConexao, useTabela } from '../dados';
 import { ETAPAS } from './EmBreve';
+import { PRONTAS } from '../prontas';
 
 function Numeros() {
   const usuarios = useTabela('usuarios');
@@ -31,7 +32,7 @@ function Numeros() {
 
 export function Painel({ usuario }: { usuario: UsuarioAtual }) {
   const conexao = useConexao();
-  const prontas = telasDoPerfil(usuario.perfil).filter((t) => t.etapa === 1);
+  const prontas = telasDoPerfil(usuario.perfil).filter((t) => PRONTAS.has(t.id));
   return (
     <section className="pagina">
       <h1>Olá, {usuario.nome.split(' ')[0]}</h1>
@@ -40,8 +41,8 @@ export function Painel({ usuario }: { usuario: UsuarioAtual }) {
       </p>
       {usuario.perfil === 'administrador' && <Numeros />}
       <div className="cartao">
-        <h2>Etapa 1 · Fundação</h2>
-        <p>Os indicadores do painel chegam na etapa 6. Nesta versão de teste já funcionam:</p>
+        <h2>O que já funciona</h2>
+        <p>Os indicadores do painel chegam na etapa 6. Nesta versão já funcionam:</p>
         <ul className="lista-links">
           {prontas.map((t) => (
             <li key={t.id}>

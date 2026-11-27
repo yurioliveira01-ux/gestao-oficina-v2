@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { TABELAS, type Campo, type NomeTabela, type Registro } from '../../shared/tabelas';
 import type { RespostaConflito } from '../../shared/api';
-import { dados, useConexao } from '../dados';
+import { dados, useConexao, useTabela } from '../dados';
 import { ErroDaApi } from '../api';
 import { quando, valorLegivel } from '../formato';
 import { Icone } from './Icone';
@@ -134,6 +134,18 @@ export function CampoEditavel({
       </label>
     );
   }
+  if (campo.ref) {
+    return (
+      <label className="campo" htmlFor={id}>
+        <span className="campo-rotulo">
+          {texto}
+          {campo.obrigatorio && <span className="obrigatorio"> *</span>}
+        </span>
+        <SelecaoRef id={id} tabela={campo.ref as NomeTabela} valor={valor as string | null} aoMudar={aoMudar} desativado={desativado} obrigatorio={campo.obrigatorio} />
+        {ajuda && <span className="campo-ajuda">{ajuda}</span>}
+      </label>
+    );
+  }
   if (campo.opcoes) {
     controle = (
       <select id={id} value={valor === null || valor === undefined ? '' : String(valor)} disabled={desativado} onChange={(e) => aoMudar(campo.tipo === 'inteiro' ? Number(e.target.value) : e.target.value)}>
@@ -184,6 +196,45 @@ export function CampoEditavel({
       {controle}
       {ajuda && <span className="campo-ajuda">{ajuda}</span>}
     </label>
+  );
+}
+
+/** Escolha de um registro de outra tabela (cliente, equipe, orçamento...). */
+export function SelecaoRef({
+  id,
+  tabela,
+  valor,
+  aoMudar,
+  desativado,
+  obrigatorio,
+  filtro,
+}: {
+  id?: string;
+  tabela: NomeTabela;
+  valor: string | null | undefined;
+  aoMudar: (v: string | null) => void;
+  desativado?: boolean;
+  obrigatorio?: boolean;
+  filtro?: (r: Registro) => boolean;
+}) {
+  const t = useTabela(tabela);
+  const def = TABELAS[tabela];
+  const opcoes = t.lista
+    .filter((r) => !filtro || filtro(r) || r.id === valor)
+    .map((r) => ({ id: r.id, titulo: def.titulo(r) }))
+    .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
+  const atualForaDaLista = valor && !opcoes.some((o) => o.id === valor);
+  return (
+    <select id={id} value={valor ?? ''} disabled={desativado} onChange={(e) => aoMudar(e.target.value || null)}>
+      {!obrigatorio && <option value="">—</option>}
+      {obrigatorio && !valor && <option value="">Selecione</option>}
+      {atualForaDaLista && <option value={valor}>{t.carregada ? '(registro na lixeira)' : 'Carregando…'}</option>}
+      {opcoes.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.titulo}
+        </option>
+      ))}
+    </select>
   );
 }
 

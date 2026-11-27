@@ -280,3 +280,23 @@ dialog.conflito::backdrop { background: rgb(20 15 10 / 55%); }
 @media (min-width: 861px) {
   .so-estreito { display: none; }
 }
+
+/* ---------- etapa 2: clientes, briefings, anexos */
+.alternar { display: flex; gap: 6px; }
+.kanban { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 18px; }
+.kanban-coluna { background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px; min-height: 120px; }
+.kanban-coluna h2 { font-size: 0.95rem; display: flex; align-items: center; justify-content: space-between; }
+.kanban-cartao { background: var(--superficie); border: 1px solid var(--borda); border-radius: 8px; padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.kanban-cartao:hover { border-color: var(--acento); }
+.kanban-cartao select { min-height: 34px; padding: 4px 8px; font-size: 0.85rem; }
+.ligacoes { border-top: 1px solid var(--borda); margin-top: 18px; padding-top: 4px; }
+.anexos { border-top: 1px solid var(--borda); margin-top: 18px; }
+.lista-anexos { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.lista-anexos li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.anexos input[type='file'] { width: auto; max-width: 100%; }
+.grupo-notas { border-top: 1px solid var(--borda); padding: 8px 0; }
+.grupo-notas summary { font-weight: 600; cursor: pointer; }
+.grupo-notas ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
+.texto-livre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 0; }
+details.cartao > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+@media (max-width: 860px) { .kanban { grid-auto-columns: 82vw; } }
