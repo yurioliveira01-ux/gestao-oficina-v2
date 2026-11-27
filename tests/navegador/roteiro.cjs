@@ -122,7 +122,7 @@ const COMISSAO = String(1 + (Number(RODADA) % 7));
   await yuri.page.getByText('Feriado de teste ' + RODADA).waitFor();
   await foto(yuri.page, '10-lixeira');
   await yuri.page.getByRole('row', { name: new RegExp('Feriado de teste ' + RODADA) }).getByRole('button', { name: 'Restaurar' }).click();
-  await yuri.page.getByText('A lixeira está vazia.').waitFor().then(() => ok('feriado restaurado da lixeira')).catch(() => falha('não restaurou'));
+  await yuri.page.getByRole('row', { name: new RegExp('Feriado de teste ' + RODADA) }).waitFor({ state: 'detached', timeout: 5000 }).then(() => ok('feriado restaurado da lixeira')).catch(() => falha('não restaurou'));
 
   // 7. Histórico
   await yuri.page.goto(B + '/#/historico');

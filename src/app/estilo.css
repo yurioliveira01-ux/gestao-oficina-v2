@@ -300,3 +300,37 @@ dialog.conflito::backdrop { background: rgb(20 15 10 / 55%); }
 .texto-livre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 0; }
 details.cartao > summary { cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 @media (max-width: 860px) { .kanban { grid-auto-columns: 82vw; } }
+
+/* ---------- etapa 3: orçamentos */
+.grupo-cliente h2 { font-size: 1rem; color: var(--texto-suave); margin: 18px 0 10px; }
+.grade-orcamentos { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+.cartao-orcamento { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: 14px 16px; cursor: pointer; box-shadow: var(--sombra); display: flex; flex-direction: column; gap: 8px; }
+.cartao-orcamento:hover { border-color: var(--acento); }
+.cartao-orcamento .linha-topo { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.cartao-orcamento .linha-valores { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.9rem; color: var(--texto-suave); }
+.cartao-orcamento .linha-valores strong { color: var(--texto); }
+.ambientes-resumo { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; }
+.ambientes-resumo li { display: flex; gap: 6px; border-top: 1px dashed var(--borda); padding: 4px 0; }
+.ambientes-resumo .valor { margin-left: auto; font-variant-numeric: tabular-nums; }
+.aviso-texto { color: var(--aviso); }
+.situacao-aprovado { background: var(--ok-claro); color: var(--ok); }
+.situacao-parcialmente-aprovado { background: var(--aviso-claro); color: var(--aviso); }
+.situacao-enviado { background: var(--acento-claro); color: var(--acento-forte); }
+.situacao-recusado, .situacao-rascunho { background: var(--superficie-2); color: var(--texto-suave); border: 1px solid var(--borda); }
+.numeros-orcamento { margin-bottom: 8px; }
+.numeros-orcamento .numero { box-shadow: none; }
+.tabela-valores td.valor, .tabela td.valor { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.abas-ambiente { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.barra-titulo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
+.barra-titulo h3, .barra-titulo h2 { margin: 0; }
+.barra-titulo .acoes { margin-top: 0; }
+.rolagem { overflow-x: auto; }
+.tabela-itens input, .tabela-itens select, .tabela.compacta input, .tabela.compacta select { min-height: 36px; padding: 5px 8px; font-size: 0.9rem; }
+.tabela-itens input[type='number'] { width: 92px; text-align: right; }
+.tabela-itens .largo-campo { min-width: 200px; }
+.catalogo { border: 1px solid var(--borda); border-radius: 8px; padding: 12px; margin: 10px 0; background: var(--superficie-2); }
+.total-linha { text-align: right; margin-top: 10px; }
+.campo-auto { position: relative; }
+.campo-auto .ok-mini { position: absolute; right: 6px; top: 2px; font-size: 0.8rem; }
+.campo-auto .erro { display: block; }
+.lista-aprovacao { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }

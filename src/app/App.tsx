@@ -15,6 +15,7 @@ import { SessaoContexto } from './sessao';
 import { Clientes } from './telas/Clientes';
 import { Briefings } from './telas/Briefings';
 import { Detalhamentos } from './telas/Detalhamentos';
+import { Orcamentos } from './telas/orcamentos/Orcamentos';
 import { PRONTAS } from './prontas';
 
 type Sessao =
@@ -245,6 +246,8 @@ function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual;
       return <Briefings />;
     case 'detalhamentos':
       return <Detalhamentos />;
+    case 'orcamentos':
+      return <Orcamentos />;
     default:
       return <EmBreve id={id} />;
   }

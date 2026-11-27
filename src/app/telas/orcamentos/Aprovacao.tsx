@@ -1,0 +1,238 @@
+import { useState } from 'react';
+import { dados, useConexao, useTabela } from '../../dados';
+import { usePode } from '../../sessao';
+import { CampoAuto, mensagemDeErro } from '../../componentes/Formulario';
+import { data, reais } from '../../formato';
+import { hojeEmSaoPaulo, calendario } from '../../../regras';
+import { normalizeName } from '../../../regras/nucleo/precificacao';
+import { deliveryDate, validDeliveryDays } from '../../../regras/nucleo/prazos';
+import { approvedQuoteSale } from '../../../regras/nucleo/custos';
+import { condicoesDePagamento } from '../../../regras/orcamento';
+import { baixarArquivo, gerarPropostaPdf } from '../../pdf';
+import { situacaoMostrada, tituloOrcamento, type Orcamento } from './dados';
+
+const MANUAIS = ['Rascunho', 'Enviado', 'Recusado'];
+
+export function AbaAprovacao({ o }: { o: Orcamento }) {
+  const pode = usePode('orcamentos');
+  const podeProducao = usePode('producao');
+  const conexao = useConexao();
+  const clientes = useTabela('clientes');
+  const config = useTabela('configuracoes').lista[0];
+  const feriados = useTabela('feriados');
+  const producao = useTabela('producao');
+  const r = o.orcamento;
+  const q = o.calc.resultado;
+  const salas = o.calc.ambientes.filter((a) => a.key !== '');
+  const ambientePorChave = new Map(o.ambientes.map((a) => [normalizeName(a.nome), a]));
+  const [marcados, setMarcados] = useState<Set<string>>(() => new Set(o.ambientes.filter((a) => a.aprovado).map((a) => a.id)));
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const situacao = situacaoMostrada(o);
+  const temAprovacao = o.ambientes.some((a) => a.aprovado);
+  const cal = calendario(feriados.lista as never);
+  const projeto = producao.lista.find((p) => p.orcamento_id === r.id);
+  const vendaAprovada = approvedQuoteSale(o.calc.projeto, q.error ? undefined : q.sale);
+
+  async function executar(f: () => Promise<void>) {
+    setAviso(null);
+    setOcupado(true);
+    try {
+      await f();
+    } catch (e) {
+      setAviso(mensagemDeErro(e));
+    }
+    setOcupado(false);
+  }
+
+  /** Mesma regra do v84: aprova os ambientes marcados, com a data de hoje e o valor de cada um. */
+  const salvarAprovacao = () =>
+    executar(async () => {
+      const hoje = hojeEmSaoPaulo();
+      const escolhidos = o.ambientes.filter((a) => marcados.has(a.id));
+      if (!escolhidos.length && !temAprovacao) throw new Error('Marque ao menos um ambiente para aprovar.');
+      if (escolhidos.length && !validDeliveryDays(r.prazo_dias_uteis)) throw new Error('Preencha o prazo de entrega em dias úteis antes de aprovar.');
+      const vendaDe = (a: (typeof o.ambientes)[number]) => salas.find((s) => s.key === normalizeName(a.nome))?.sale;
+      for (const a of escolhidos) if (!a.aprovado && !Number.isFinite(vendaDe(a))) throw new Error(`Calcule o valor do ambiente "${a.nome}" antes de aprovar.`);
+      for (const a of o.ambientes) {
+        const marcar = marcados.has(a.id);
+        if (marcar && !a.aprovado) await dados.alterar('orcamento_ambientes', a, { aprovado: true, data_aprovacao: hoje, venda_aprovada: vendaDe(a) });
+        if (!marcar && a.aprovado) await dados.alterar('orcamento_ambientes', a, { aprovado: false, data_aprovacao: null, venda_aprovada: null });
+      }
+      const datas = [...o.ambientes.filter((a) => marcados.has(a.id) && a.aprovado).map((a) => String(a.data_aprovacao)), ...(escolhidos.some((a) => !a.aprovado) ? [hoje] : [])].sort();
+      const todos = escolhidos.length === salas.length;
+      const antes = ['Rascunho', 'Enviado', 'Recusado'].includes(String(r.situacao)) ? String(r.situacao) : 'Enviado';
+      await dados.alterar('orcamentos', r, {
+        situacao: !escolhidos.length ? String(r.situacao_antes_aprovacao_parcial ?? 'Enviado') : todos ? 'Aprovado' : 'Parcialmente aprovado',
+        situacao_antes_aprovacao_parcial: !temAprovacao && escolhidos.length ? antes : r.situacao_antes_aprovacao_parcial,
+        data_aprovacao: escolhidos.length ? datas[0] : null,
+        venda_aprovada: null,
+      });
+      setAviso(escolhidos.length ? (todos ? 'Orçamento aprovado.' : 'Aprovação parcial salva.') : 'Aprovação desfeita.');
+    });
+
+  /** Orçamento sem ambientes (valor definido ou estimado): aprova o total. */
+  const aprovarInteiro = () =>
+    executar(async () => {
+      if (!validDeliveryDays(r.prazo_dias_uteis)) throw new Error('Preencha o prazo de entrega em dias úteis antes de aprovar.');
+      const venda = [q.error ? undefined : q.sale, r.ultima_venda_proposta as number | undefined].find((x) => Number.isFinite(x));
+      if (venda === undefined) throw new Error('Calcule o valor de venda antes de aprovar. ' + (q.error ?? ''));
+      await dados.alterar('orcamentos', r, { situacao: 'Aprovado', data_aprovacao: r.data_aprovacao ?? hojeEmSaoPaulo(), venda_aprovada: venda });
+      setAviso('Orçamento aprovado.');
+    });
+
+  const gerarPdf = () =>
+    executar(async () => {
+      if (q.error) throw new Error(q.error);
+      const ambientes = o.calc.ambientes;
+      if (ambientes.some((a) => !Number.isFinite(a.sale))) throw new Error('Lance custos nos ambientes para detalhar os valores antes de gerar o PDF.');
+      const cliente = clientes.lista.find((c) => c.id === r.cliente_id);
+      const dataHoje = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeZone: 'America/Sao_Paulo' }).format(new Date());
+      const prazo = validDeliveryDays(r.prazo_dias_uteis) ? `${r.prazo_dias_uteis} ${r.prazo_dias_uteis === 1 ? 'dia útil' : 'dias úteis'} após a aprovação` : (r.prazo_texto as string);
+      const bytes = await gerarPropostaPdf({
+        empresa: String(config?.nome_proposta ?? 'Oficina Móveis Planejados'),
+        projeto: String(r.nome_projeto || 'Móveis planejados'),
+        descricao: String(r.descricao ?? '').trim(),
+        detalhes: [
+          ['Cliente', cliente?.nome as string],
+          ['Contato', cliente?.telefone as string],
+          ['Proposta', r.numero ? `#${r.numero}` : ''],
+          ['Data', dataHoje],
+          ['Validade', r.validade as string],
+          ['Prazo de entrega', prazo],
+          ['Previsão de entrega', data(o.entrega) === '—' ? '' : data(o.entrega)],
+          ['Forma de pagamento', condicoesDePagamento(o.calc.projeto, q)],
+        ],
+        ambientes: ambientes.map((a) => ({ nome: a.key === '' ? 'Itens gerais' : a.name, venda: a.sale as number })),
+        total: q.sale as number,
+      });
+      baixarArquivo(bytes, `proposta-${String(r.numero || 'oficina').replace(/[^a-z0-9-]/gi, '-').slice(0, 60)}.pdf`);
+      if (pode.gravar && r.ultima_venda_proposta !== q.sale) await dados.alterar('orcamentos', r, { ultima_venda_proposta: q.sale });
+    });
+
+  const enviarParaProducao = () =>
+    executar(async () => {
+      const p = await dados.criar('producao', {
+        orcamento_id: r.id,
+        nome_projeto: tituloOrcamento(r),
+        etapa: 'Medição técnica',
+        equipe_id: r.equipe_id ?? null,
+        prazo: o.entrega || null,
+      });
+      location.hash = `/producao?id=${p.id}`;
+    });
+
+  return (
+    <>
+      <div className="cartao">
+        <h2>Situação: {situacao}</h2>
+        <div className="grade-campos">
+          <CampoAuto tabela="orcamentos" registro={r} campo="prazo_dias_uteis" desativado={!pode.gravar} ajuda={o.entrega ? `Previsão de entrega: ${data(o.entrega)}` : undefined} />
+          {!temAprovacao && situacao !== 'Aprovado' && (
+            <label className="campo">
+              <span className="campo-rotulo">Mudar situação</span>
+              <select
+                disabled={!pode.gravar || conexao !== 'conectado'}
+                value={MANUAIS.includes(situacao) ? situacao : ''}
+                onChange={(e) => void executar(() => dados.alterar('orcamentos', r, { situacao: e.target.value }).then(() => undefined))}
+              >
+                {!MANUAIS.includes(situacao) && <option value="">{situacao}</option>}
+                {MANUAIS.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        {(temAprovacao || situacao === 'Aprovado') && (
+          <p>
+            Total aprovado: <strong>{reais(vendaAprovada)}</strong>
+          </p>
+        )}
+      </div>
+
+      <div className="cartao">
+        <h2>Ambientes aprovados pelo cliente</h2>
+        {salas.length ? (
+          <>
+            <ul className="lista-aprovacao">
+              {salas.map((s) => {
+                const a = ambientePorChave.get(s.key);
+                if (!a) return null;
+                const entrega = a.aprovado ? deliveryDate(String(a.data_aprovacao), r.prazo_dias_uteis, cal) : '';
+                return (
+                  <li key={a.id}>
+                    <label className="campo-marcar">
+                      <input
+                        type="checkbox"
+                        disabled={!pode.gravar}
+                        checked={marcados.has(a.id)}
+                        onChange={(e) => {
+                          const n = new Set(marcados);
+                          if (e.target.checked) n.add(a.id);
+                          else n.delete(a.id);
+                          setMarcados(n);
+                        }}
+                      />
+                      <span>
+                        <strong>{s.name}</strong> · {reais(a.aprovado ? a.venda_aprovada : s.sale)}
+                        {Boolean(a.aprovado) && (
+                          <span className="fino">
+                            {' '}
+                            · aprovado em {data(a.data_aprovacao)}
+                            {entrega ? ` · entrega prevista ${data(entrega)}` : ''}
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+            {pode.gravar && (
+              <button className="primario" disabled={ocupado || conexao !== 'conectado'} onClick={() => void salvarAprovacao()}>
+                Salvar aprovação
+              </button>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="fino">Este orçamento não tem ambientes: a aprovação vale para o total.</p>
+            {pode.gravar && situacao !== 'Aprovado' && (
+              <button className="primario" disabled={ocupado || conexao !== 'conectado'} onClick={() => void aprovarInteiro()}>
+                Aprovar orçamento
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      <div className="cartao">
+        <h2>Proposta e produção</h2>
+        <div className="acoes" style={{ justifyContent: 'flex-start' }}>
+          <button className="primario" disabled={ocupado} onClick={() => void gerarPdf()}>
+            Gerar PDF da proposta
+          </button>
+          {projeto ? (
+            <a className="botao secundario" href={`#/producao?id=${projeto.id}`}>
+              Ver na Produção ({projeto.etapa as string})
+            </a>
+          ) : (
+            podeProducao.gravar &&
+            (situacao === 'Aprovado' || situacao === 'Parcialmente aprovado') && (
+              <button className="secundario" disabled={ocupado || conexao !== 'conectado'} onClick={() => void enviarParaProducao()}>
+                Enviar para a Produção
+              </button>
+            )
+          )}
+        </div>
+        <p className="fino">O PDF mostra ambientes, valores, total e condições. Custos, comissões, impostos e retenções ficam só aqui dentro.</p>
+      </div>
+      {aviso && (
+        <p className="aviso-colega" role="status">
+          {aviso}
+        </p>
+      )}
+    </>
+  );
+}

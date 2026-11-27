@@ -18,6 +18,7 @@
   "dependencies": {
     "hono": "^4.13.23",
     "jose": "^6.2.18",
+    "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -20,16 +20,30 @@ export function mensagemDeErro(e: unknown) {
 
 /** Rascunho de edição de um registro, com conflito e estado de gravação. */
 export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
-  const [rascunho, setRascunho] = useState<Record<string, unknown>>({});
-  const [base, setBase] = useState<Registro | undefined>(registro);
+  const [rascunho, setRascunhoEstado] = useState<Record<string, unknown>>({});
+  const [base, setBaseEstado] = useState<Registro | undefined>(registro);
   const [estado, setEstado] = useState<'parado' | 'salvando' | 'salvo'>('parado');
   const [erro, setErro] = useState<string | null>(null);
   const [conflito, setConflito] = useState<RespostaConflito | null>(null);
+  // Referências com o valor mais novo: os salvamentos rodam em fila e não podem usar valores antigos.
+  const baseRef = useRef(base);
+  const rascunhoRef = useRef(rascunho);
+  const fila = useRef<Promise<void>>(Promise.resolve());
+  const setBase = (b: Registro | undefined) => {
+    baseRef.current = b;
+    setBaseEstado(b);
+  };
+  const setRascunho = (f: (r: Record<string, unknown>) => Record<string, unknown>) => {
+    rascunhoRef.current = f(rascunhoRef.current);
+    setRascunhoEstado(rascunhoRef.current);
+  };
 
-  const alterados = base ? Object.keys(rascunho).filter((c) => !iguais(rascunho[c], base[c])) : [];
+  const alteradosDe = (b: Registro | undefined, r: Record<string, unknown>) => (b ? Object.keys(r).filter((c) => !iguais(r[c], b[c])) : []);
+  const alterados = alteradosDe(base, rascunho);
   // Sem nada digitado, a tela acompanha o registro atualizado pelo tempo real.
   useEffect(() => {
-    if (!alterados.length && registro && registro !== base) setBase(registro);
+    if (!alteradosDe(baseRef.current, rascunhoRef.current).length && registro && registro !== baseRef.current && (!baseRef.current || registro.versao >= baseRef.current.versao))
+      setBase(registro);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registro, alterados.length]);
   useEffect(() => {
@@ -44,21 +58,30 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
     setErro(null);
     if (estado === 'salvo') setEstado('parado');
   };
-  const mudancas = () => Object.fromEntries(alterados.map((c) => [c, rascunho[c] === '' ? null : rascunho[c]]));
 
-  async function gravar(sobre: Registro, valores: Record<string, unknown>) {
-    setEstado('salvando');
-    setErro(null);
-    try {
-      const novo = await dados.alterar(tabela, sobre, valores);
-      setRascunho({});
-      setBase(novo);
-      setEstado('salvo');
-    } catch (e) {
-      setEstado('parado');
-      if (e instanceof ErroDaApi && e.conflito) setConflito(e.conflito);
-      else setErro(mensagemDeErro(e));
-    }
+  /** Grava na fila: espera o salvamento anterior e usa a versão mais nova. */
+  function gravar(valoresOuRascunho: Record<string, unknown> | null, sobre?: Registro) {
+    fila.current = fila.current.then(async () => {
+      const b = sobre ?? baseRef.current;
+      if (!b) return;
+      const fonte = valoresOuRascunho ?? Object.fromEntries(alteradosDe(b, rascunhoRef.current).map((c) => [c, rascunhoRef.current[c] === '' ? null : rascunhoRef.current[c]]));
+      const valores = Object.fromEntries(Object.entries(fonte).filter(([c, v]) => !iguais(v, b[c])));
+      if (!Object.keys(valores).length) return;
+      setEstado('salvando');
+      setErro(null);
+      try {
+        const novo = await dados.alterar(tabela, b, valores);
+        setBase(novo);
+        // Tira do rascunho só o que foi salvo e não mudou de novo enquanto salvava.
+        setRascunho((r) => Object.fromEntries(Object.entries(r).filter(([c, v]) => !(c in valores) || !iguais(v, valores[c]))));
+        setEstado('salvo');
+      } catch (e) {
+        setEstado('parado');
+        if (e instanceof ErroDaApi && e.conflito) setConflito(e.conflito);
+        else setErro(mensagemDeErro(e));
+      }
+    });
+    return fila.current;
   }
 
   return {
@@ -72,9 +95,14 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
     conflito,
     /** Outra pessoa salvou enquanto este rascunho estava aberto. */
     outraPessoaAlterou: Boolean(base && registro && registro.versao > base.versao && alterados.length),
-    salvar: () => base && alterados.length && gravar(base, mudancas()),
+    salvar: () => gravar(null),
+    /** Grava estes valores agora (listas de escolha, que não esperam sair do campo). */
+    salvarValores: (valores: Record<string, unknown>) => {
+      setRascunho((r) => ({ ...r, ...valores }));
+      return gravar(valores);
+    },
     descartar: () => {
-      setRascunho({});
+      setRascunho(() => ({}));
       setBase(registro);
       setErro(null);
     },
@@ -82,19 +110,15 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
     async resolver(valores: Record<string, unknown> | null) {
       const atual = conflito?.atual ?? undefined;
       setConflito(null);
+      setRascunho(() => ({}));
       if (!atual || atual.excluido_em) {
-        setRascunho({});
         setBase(atual);
         return;
       }
+      setBase(atual);
+      dados.aplicarRegistro(tabela, atual.id, atual, atual.versao);
       const restantes = valores ? Object.fromEntries(Object.entries(valores).filter(([c, v]) => !iguais(v, atual[c]))) : {};
-      if (!Object.keys(restantes).length) {
-        setRascunho({});
-        setBase(atual);
-        dados.aplicarRegistro(tabela, atual.id, atual, atual.versao);
-        return;
-      }
-      await gravar(atual, restantes);
+      if (Object.keys(restantes).length) await gravar(restantes, atual);
     },
   };
 }
@@ -386,5 +410,69 @@ export function TelaConflito({
         )}
       </div>
     </dialog>
+  );
+}
+
+/**
+ * Campo que salva sozinho ao sair dele (ou ao escolher uma opção), como no v84.
+ * Usa a mesma conferência de versão: se outra pessoa mudou, abre a tela de conflito.
+ */
+export function CampoAuto({
+  tabela,
+  registro,
+  campo,
+  rotulo,
+  ajuda,
+  multilinha,
+  desativado,
+  classe,
+  semRotulo,
+}: {
+  tabela: NomeTabela;
+  registro: Registro;
+  campo: string;
+  rotulo?: string;
+  ajuda?: ReactNode;
+  multilinha?: boolean;
+  desativado?: boolean;
+  classe?: string;
+  semRotulo?: boolean;
+}) {
+  const edicao = useEdicao(tabela, registro);
+  const conexao = useConexao();
+  const def = (TABELAS[tabela].campos as Record<string, Campo>)[campo];
+  const salvar = () => {
+    if (edicao.alterados.length) void edicao.salvar();
+  };
+  const ehEscolha = def?.tipo === 'booleano' || Boolean(def?.opcoes) || Boolean(def?.ref);
+  return (
+    <div
+      className={`campo-auto ${classe ?? ''} ${semRotulo ? 'sem-rotulo' : ''}`}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) salvar();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) (e.target as HTMLElement).blur();
+      }}
+    >
+      <CampoEditavel
+        tabela={tabela}
+        nome={campo}
+        valor={edicao.valor(campo)}
+        rotulo={semRotulo ? '' : rotulo}
+        ajuda={ajuda}
+        multilinha={multilinha}
+        desativado={desativado || conexao !== 'conectado'}
+        aoMudar={(v) => {
+          edicao.mudar(campo, v);
+          if (ehEscolha) edicao.salvarValores({ [campo]: v === '' ? null : v });
+        }}
+      />
+      {edicao.estado === 'salvo' && <span className="ok-mini" aria-label="Salvo">✓</span>}
+      {edicao.erro && <span className="erro">{edicao.erro}</span>}
+      {edicao.conflito && (
+        <TelaConflito tabela={tabela} conflito={edicao.conflito} meus={{ [campo]: edicao.valor(campo) }} aoResolver={(v) => void edicao.resolver(v)} />
+      )}
+    </div>
   );
 }

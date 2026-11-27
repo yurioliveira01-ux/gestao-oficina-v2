@@ -13,7 +13,8 @@ const dataHora = new Intl.DateTimeFormat('pt-BR', {
 
 export const reais = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? moeda.format(v) : '—');
 export const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? numero.format(v) : '—');
-export const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `${numero.format(v)}%` : '—');
+const percentual = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+export const pct = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `${percentual.format(v)}%` : '—');
 export const data = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10).split('-').reverse().join('/') : '—');
 export const quando = (v: unknown) => {
   if (typeof v !== 'string' || !Number.isFinite(Date.parse(v))) return '—';
