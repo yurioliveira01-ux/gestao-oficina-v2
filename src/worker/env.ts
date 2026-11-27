@@ -11,7 +11,8 @@ export interface Env {
   MODO: 'producao' | 'dev' | 'teste';
   ACCESS_EQUIPE: string;
   ACCESS_AUD: string;
-  ADMINS_INICIAIS: string;
+  /** Segredo: e-mails que viram administradores no primeiro acesso (separados por vírgula). */
+  ADMINS_INICIAIS?: string;
 
   /** Sincronia da lista de e-mails do Access (opcional; sem isto o sistema funciona igual). */
   CF_API_TOKEN?: string;

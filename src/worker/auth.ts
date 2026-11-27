@@ -78,7 +78,7 @@ const agora = () => new Date().toISOString();
  * todos os e-mails de ADMINS_INICIAIS como administradores. Depois disso a lista é ignorada.
  */
 async function criarAdministradoresIniciais(env: Env): Promise<void> {
-  const emails = [...new Set(env.ADMINS_INICIAIS.split(',').map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
+  const emails = [...new Set((env.ADMINS_INICIAIS ?? '').split(',').map((e) => e.trim().toLowerCase()).filter((e) => e.includes('@')))];
   if (!emails.length) return;
   const existe = await env.DB.prepare('SELECT 1 FROM usuarios LIMIT 1').first();
   if (existe) return;

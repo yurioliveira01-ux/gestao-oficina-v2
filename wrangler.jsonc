@@ -1,8 +1,10 @@
 {
   // Configuração do Worker "gestao-oficina" na Cloudflare.
-  // Os ids marcados como PREENCHER são gerados na primeira publicação (ver README).
+  // Os e-mails dos administradores iniciais ficam fora do repositório, num segredo:
+  //   npx wrangler secret put ADMINS_INICIAIS   (e-mails separados por vírgula)
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "gestao-oficina",
+  "account_id": "8f22defae2029a3bb225b81a99fa4642",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -17,7 +19,7 @@
     {
       "binding": "DB",
       "database_name": "oficina",
-      "database_id": "00000000-0000-0000-0000-000000000000", // PREENCHER
+      "database_id": "b6f66297-7f30-425e-a7f4-08ac16636b48",
       "migrations_dir": "migrations"
     }
   ],
@@ -36,10 +38,8 @@
     "ACCESS_EQUIPE": "",
     // Código AUD da aplicação no Access.
     "ACCESS_AUD": "",
-    // E-mails que viram administradores no primeiro acesso, separados por vírgula.
-    "ADMINS_INICIAIS": "",
     // Conta e grupo do Access mantidos em sincronia com a página Usuários.
-    "CF_CONTA_ID": "",
+    "CF_CONTA_ID": "8f22defae2029a3bb225b81a99fa4642",
     "ACCESS_GRUPO_ID": ""
   },
 
