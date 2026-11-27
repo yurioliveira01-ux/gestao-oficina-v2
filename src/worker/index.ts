@@ -1,0 +1,137 @@
+// Ponto de entrada do Worker: rotas da API.
+// O app (arquivos estáticos) é servido direto pela Cloudflare; só /api/* chega aqui.
+
+import { Hono, type Context } from 'hono';
+import type { AppEnv, Env } from './env';
+import { exigirAdministrador, exigirLogin } from './auth';
+import { ErroApi } from './conversao';
+import { alterar, apagar, criar, excluir, listar, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
+import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
+import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
+import { sincronizarAccess } from './usuarios';
+import type { RespostaEu } from '../shared/api';
+
+export { Sala } from './sala';
+
+const app = new Hono<AppEnv>();
+
+app.onError((erro, c) => {
+  if (erro instanceof ErroApi) return c.json({ erro: erro.codigo, mensagem: erro.message, ...erro.extra }, erro.status);
+  console.error(erro);
+  return c.json({ erro: 'interno', mensagem: 'Algo deu errado no servidor. Tente de novo.' }, 500);
+});
+
+app.notFound((c) => c.json({ erro: 'rota_inexistente', mensagem: 'Endereço não encontrado.' }, 404));
+
+app.use('/api/*', async (c, next) => {
+  await next();
+  c.header('Cache-Control', 'no-store');
+  c.header('X-Content-Type-Options', 'nosniff');
+});
+
+app.use('/api/*', exigirLogin);
+
+const contexto = (c: Context<AppEnv>): Contexto => ({
+  env: c.env,
+  usuario: c.get('usuario'),
+  esperar: (p) => c.executionCtx.waitUntil(p),
+});
+
+async function corpo(c: Context<AppEnv>): Promise<Record<string, unknown>> {
+  try {
+    const dados = await c.req.json();
+    return dados && typeof dados === 'object' ? dados : {};
+  } catch {
+    throw new ErroApi(400, 'json_invalido', 'Conteúdo da requisição inválido.');
+  }
+}
+
+// ---------------------------------------------------------------- sessão
+
+app.get('/api/eu', (c) => c.json({ usuario: c.get('usuario'), modo: c.env.MODO } satisfies RespostaEu));
+
+// ---------------------------------------------------------------- tempo real
+
+app.get('/api/tempo-real', async (c) => {
+  if (c.req.header('Upgrade') !== 'websocket') throw new ErroApi(400, 'esperava_websocket', 'Use uma conexão WebSocket.');
+  const usuario = c.get('usuario');
+  const cabecalhos = new Headers(c.req.raw.headers);
+  cabecalhos.set('X-Usuario-Id', usuario.id);
+  cabecalhos.set('X-Perfil', usuario.perfil);
+  cabecalhos.set('X-Seq', String(await ultimaSeq(c.env.DB)));
+  const sala = c.env.SALA.get(c.env.SALA.idFromName('oficina'));
+  return sala.fetch(new Request(c.req.url, { headers: cabecalhos }));
+});
+
+app.get('/api/mudancas', async (c) => c.json(await mudancasDesde(contexto(c), Number(c.req.query('desde') ?? 0))));
+
+// ---------------------------------------------------------------- lixeira, histórico e backup
+
+app.get('/api/lixeira', async (c) => c.json({ itens: await itensDaLixeira(contexto(c)) }));
+
+app.get('/api/historico', exigirAdministrador, async (c) => {
+  const q = c.req.query();
+  return c.json(
+    await consultarHistorico(contexto(c), {
+      tabela: q.tabela || undefined,
+      registro: q.registro || undefined,
+      usuario: q.usuario || undefined,
+      antesDe: q.antes ? Number(q.antes) : undefined,
+      limite: q.limite ? Number(q.limite) : undefined,
+    }),
+  );
+});
+
+app.get('/api/backup', exigirAdministrador, async (c) => {
+  const copia = await exportarBase(c.env);
+  return new Response(JSON.stringify(copia), {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="oficina-${copia.gerado_em.slice(0, 10)}.json"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+});
+
+app.get('/api/backups', exigirAdministrador, async (c) => c.json({ copias: await listarCopias(c.env) }));
+
+app.get('/api/backups/:nome', exigirAdministrador, async (c) => {
+  const nome = c.req.param('nome') ?? '';
+  const objeto = await abrirCopia(c.env, nome);
+  if (!objeto) throw new ErroApi(404, 'nao_encontrado', 'Cópia não encontrada.');
+  return new Response(objeto.body, {
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${nome}"`,
+    },
+  });
+});
+
+app.post('/api/usuarios/sincronizar-access', exigirAdministrador, async (c) => c.json({ resultado: await sincronizarAccess(c.env) }));
+
+// ---------------------------------------------------------------- registros (todas as tabelas)
+
+app.get('/api/t/:tabela', async (c) =>
+  c.json(await listar(contexto(c), nomeTabela(c.req.param('tabela')), { lixeira: c.req.query('lixeira') === '1' })),
+);
+app.get('/api/t/:tabela/:id', async (c) => c.json({ registro: await obter(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id')) }));
+app.post('/api/t/:tabela', async (c) => c.json(await criar(contexto(c), nomeTabela(c.req.param('tabela')), await corpo(c)), 201));
+app.patch('/api/t/:tabela/:id', async (c) =>
+  c.json(await alterar(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id'), await corpo(c))),
+);
+app.post('/api/t/:tabela/:id/excluir', async (c) =>
+  c.json(await excluir(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id'), await corpo(c))),
+);
+app.post('/api/t/:tabela/:id/restaurar', async (c) =>
+  c.json(await restaurar(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id'), await corpo(c))),
+);
+app.post('/api/t/:tabela/:id/apagar', async (c) =>
+  c.json(await apagar(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id'), await corpo(c))),
+);
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controle: ScheduledController, env: Env, ctx: ExecutionContext) {
+    ctx.waitUntil(guardarCopiaSemanal(env));
+  },
+} satisfies ExportedHandler<Env>;

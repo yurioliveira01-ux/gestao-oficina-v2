@@ -1,0 +1,58 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Orçamentos de móveis planejados para a Oficina."><title>Oficina | Orçamentos</title><link rel="stylesheet" href="style.css?v=interface-oficina"><script type="module" src="app.js?v=motivo-estoque"></script></head>
+<body><header><div class="brand"><span>O</span><div>OFICINA<small>MÓVEIS PLANEJADOS</small></div></div></header>
+<div class="layout"><aside><small id="saved" role="status">Conectando à base compartilhada…</small><nav id="nav" aria-label="Menu da Oficina"></nav></aside>
+<main><div class="intro"><h1 id="heading">Resumo do projeto</h1><div class="intro-actions"><button class="secondary" id="backup">Baixar orçamento</button><button id="save-page">Salvar</button></div></div><div id="view"></div></main></div>
+<dialog id="confirm-action" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+ <form method="dialog">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-message"></p>
+  <div class="form-footer">
+   <button class="secondary" value="cancel" autofocus>Cancelar</button>
+   <button class="danger-confirm" id="confirm-button" value="confirm"></button>
+  </div>
+ </form>
+</dialog>
+<dialog id="proposal-payment" aria-labelledby="payment-title">
+ <h2 id="payment-title">Forma de pagamento da proposta</h2>
+ <form>
+  <label>Forma de pagamento<select name="method"><option value="vista">À vista / Pix</option><option value="debito">Cartão de débito</option><option value="cartao">Cartão de crédito</option><option value="santander">Boleto Santander</option><option value="dividido">À vista · 50% de entrada e 50% na entrega</option><option value="cheque">Cheque em até 4×</option><option value="misto">Combinar formas de pagamento</option><option value="atual">Usar composição atual</option></select></label>
+  <div id="proposal-rate-fields" class="fields">
+   <label id="proposal-installments-field">Parcelas<select name="installments"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option>21</option><option>22</option><option>23</option><option>24</option></select></label>
+   <label id="proposal-grace-field">Carência em dias<select name="grace"><option>30</option><option>60</option><option>90</option></select></label>
+   <label>Percentual pago nessa forma (%)<input name="share" type="number" min="0.01" max="100" step="0.01" value="100" required></label>
+   <label>Taxa total da operação (%)<input name="rate" type="number" min="0" max="99.99" step="0.01"></label>
+  </div>
+  <section id="proposal-mix" hidden>
+   <label id="proposal-cheque-field" hidden>Parcelas no cheque<select name="cheque"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+   <div id="proposal-mix-lines"></div>
+   <button type="button" class="secondary" id="proposal-add-line">Adicionar forma de pagamento</button>
+   <p id="proposal-mix-summary" aria-live="polite"></p>
+  </section>
+  <p class="fine" id="proposal-rate-note"></p><p class="alert" id="proposal-error" role="status"></p>
+  <div class="form-footer"><button type="button" class="secondary" onclick="this.closest('dialog').close()">Cancelar</button><button type="submit">Aplicar e visualizar proposta</button></div>
+ </form>
+</dialog>
+<dialog id="quote-adjustment" aria-labelledby="quote-adjustment-title">
+ <form>
+  <h2 id="quote-adjustment-title"></h2>
+  <div class="fields" id="quote-adjustment-fields"></div>
+  <p class="fine" id="quote-adjustment-note"></p>
+  <p class="alert" id="quote-adjustment-error" role="status"></p>
+  <div class="form-footer"><button type="button" class="secondary" onclick="this.closest('dialog').close()">Cancelar</button><button>Aplicar</button></div>
+ </form>
+</dialog>
+<section id="proposal-preview" aria-label="Visualização da proposta" hidden>
+ <div class="proposal-toolbar">
+  <button type="button" class="secondary" id="proposal-return">Voltar ao orçamento</button>
+  <button type="button" id="proposal-print">Imprimir / salvar em PDF</button>
+  <a class="proposal-link secondary" id="proposal-download" hidden>Baixar PDF</a>
+  <a class="proposal-link secondary" id="proposal-standalone" target="_blank" rel="noopener noreferrer">Abrir proposta no navegador</a>
+  <button type="button" class="secondary" id="proposal-copy">Copiar link para o navegador</button>
+  <input id="proposal-browser-address" aria-label="Link da proposta" readonly hidden>
+  <p class="fine" role="status" id="proposal-browser-feedback"></p>
+  <p class="fine" role="status" id="pdf-download-status"></p>
+ </div>
+ <article id="proposal-sheet"></article>
+</section>
+</body></html>
+

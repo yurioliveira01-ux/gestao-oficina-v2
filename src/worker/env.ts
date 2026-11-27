@@ -1,0 +1,23 @@
+import type { Sala } from './sala';
+import type { UsuarioAtual } from '../shared/api';
+
+export interface Env {
+  DB: D1Database;
+  ARQUIVOS: R2Bucket;
+  SALA: DurableObjectNamespace<Sala>;
+  ASSETS?: Fetcher;
+
+  /** producao = exige o login do Access; dev/teste = aceita o e-mail no cabeçalho X-Dev-Email. */
+  MODO: 'producao' | 'dev' | 'teste';
+  ACCESS_EQUIPE: string;
+  ACCESS_AUD: string;
+  ADMINS_INICIAIS: string;
+
+  /** Sincronia da lista de e-mails do Access (opcional; sem isto o sistema funciona igual). */
+  CF_API_TOKEN?: string;
+  CF_CONTA_ID?: string;
+  ACCESS_GRUPO_ID?: string;
+}
+
+export type Variaveis = { usuario: UsuarioAtual };
+export type AppEnv = { Bindings: Env; Variables: Variaveis };

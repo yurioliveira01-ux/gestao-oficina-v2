@@ -1,0 +1,50 @@
+{
+  // Configuração do Worker "gestao-oficina" na Cloudflare.
+  // Os ids marcados como PREENCHER são gerados na primeira publicação (ver README).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gestao-oficina",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // O app (React) é servido como arquivos estáticos; só /api/* passa pelo Worker.
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "oficina",
+      "database_id": "00000000-0000-0000-0000-000000000000", // PREENCHER
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "r2_buckets": [{ "binding": "ARQUIVOS", "bucket_name": "oficina-arquivos" }],
+
+  // Sala de tempo real: um único Durable Object avisa todos os aparelhos.
+  "durable_objects": {
+    "bindings": [{ "name": "SALA", "class_name": "Sala" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Sala"] }],
+
+  "vars": {
+    "MODO": "producao",
+    // Nome da equipe no Cloudflare Access (o "xxx" de xxx.cloudflareaccess.com).
+    "ACCESS_EQUIPE": "",
+    // Código AUD da aplicação no Access.
+    "ACCESS_AUD": "",
+    // E-mails que viram administradores no primeiro acesso, separados por vírgula.
+    "ADMINS_INICIAIS": "",
+    // Conta e grupo do Access mantidos em sincronia com a página Usuários.
+    "CF_CONTA_ID": "",
+    "ACCESS_GRUPO_ID": ""
+  },
+
+  // Cópia semanal da base: segunda-feira 06:00 UTC (03:00 em São Paulo).
+  "triggers": { "crons": ["0 6 * * 1"] },
+
+  "observability": { "enabled": true }
+}
