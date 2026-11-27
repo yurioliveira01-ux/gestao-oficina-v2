@@ -27,6 +27,11 @@ Especificação completa: documento "Gestão da Oficina v2 — Especificação d
    menos o que alguém já editou no sistema novo (aí vale o que está aqui).
 6. Anexos (PDF, Promob, SketchUp) não estão no backup do v84: enviar de novo nos briefings e detalhamentos.
 
+Sem a tela (direto no banco de produção, com o mesmo código do servidor e a mesma conferência):
+`npx esbuild scripts/importar-v84.ts --bundle --platform=node --format=esm --outfile=dist/importar-v84.mjs`
+e `NODE_USE_ENV_PROXY=1 node dist/importar-v84.mjs <backup.json> <email-do-administrador> [--gravar]`
+(sem `--gravar`, só confere). Usado na importação de 27/11/2026.
+
 Conferência com um backup real, fora do repositório (só imprime contagens):
 `BACKUP_V84=/caminho/backup-oficina.json npx vitest run tests/regras/backup-real.test.ts`
 
