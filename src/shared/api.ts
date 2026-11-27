@@ -75,7 +75,8 @@ export interface RespostaMudancas {
 export type MensagemTempoReal =
   | { tipo: 'ola'; seq: number }
   | ({ tipo: 'mudanca' } & AvisoMudanca)
-  | { tipo: 'sessao_encerrada'; motivo: string };
+  | { tipo: 'sessao_encerrada'; motivo: string }
+  | { tipo: 'recarregar'; tabelas: string[]; ate: number };
 
 export interface ItemLixeira {
   tabela: NomeTabela;

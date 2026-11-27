@@ -6,7 +6,8 @@ import type { Acao, AvisoMudanca, EntradaHistorico, ItemLixeira, RespostaMudanca
 import { deBanco, ErroApi } from './conversao';
 import { ultimaSeq, type Contexto } from './registros';
 
-const LIMITE_MUDANCAS = 1000;
+// Acima disso o aparelho recarrega as listas (mais barato que montar centenas de avisos no plano gratuito).
+const LIMITE_MUDANCAS = 300;
 
 /** "Tudo o que mudou desde a mudança nº X", filtrado para o perfil. */
 export async function mudancasDesde(ctx: Contexto, desde: number): Promise<RespostaMudancas> {

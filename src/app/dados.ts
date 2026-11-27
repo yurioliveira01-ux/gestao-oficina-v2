@@ -180,6 +180,12 @@ class Dados {
         if (this.base === 0) return; // ainda não recebeu o "olá"
         this.aplicarAviso(msg);
         this.avisar();
+      } else if (msg.tipo === 'recarregar') {
+        for (const t of msg.tabelas) if (this.tabelas.has(t as NomeTabela)) void this.carregar(t as NomeTabela, true);
+        if (msg.ate > this.base) {
+          this.base = msg.ate;
+          for (const v of [...this.vistos]) if (v <= msg.ate) this.vistos.delete(v);
+        }
       } else if (msg.tipo === 'sessao_encerrada') {
         this.sessaoEncerrada = msg.motivo;
         this.avisar();

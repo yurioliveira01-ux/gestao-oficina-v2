@@ -26,6 +26,11 @@ export interface Gancho {
   antes?(ctx: Contexto, acao: Acao, atual: Registro | null, dados: Record<string, unknown>): Promise<void> | void;
   /** Roda depois de gravado (fora da transação). */
   depois?(ctx: Contexto, acao: Acao, registro: Registro | null, anterior: Registro | null): void;
+  /**
+   * Conferências extras dentro da mesma transação (rodam depois da gravação):
+   * cada comando insere em _conferencia uma linha com ok = 0 quando a regra falha, e tudo é desfeito.
+   */
+  conferencias?(ctx: Contexto, acao: Acao, atual: Registro | null, dados: Record<string, unknown>, id: string): D1PreparedStatement[];
 }
 
 const ganchos: Partial<Record<NomeTabela, Gancho>> = {};
@@ -85,6 +90,38 @@ export async function listar(ctx: Contexto, tabela: NomeTabela, opcoes: { lixeir
     .map((linha) => filtrarRegistro(ctx.usuario.perfil, tabela, deBanco(tabela, linha)))
     .filter((x): x is Registro => x !== null);
   return { ate, registros };
+}
+
+/** Expressão SQL de um campo no formato da API (booleano como true/false, JSON como objeto). */
+function campoJson(tabela: NomeTabela, nome: string): string {
+  const campo = (TABELAS[tabela].campos as Record<string, { tipo: string }>)[nome];
+  if (campo?.tipo === 'booleano') return `CASE WHEN ${nome} IS NULL THEN NULL WHEN ${nome} THEN json('true') ELSE json('false') END`;
+  if (campo?.tipo === 'json') return `CASE WHEN json_valid(${nome}) THEN json(${nome}) ELSE NULL END`;
+  return nome;
+}
+
+/**
+ * A mesma lista de `listar`, mas montada pelo próprio banco como texto JSON (em grupos de 400 linhas).
+ * O Worker só junta os pedaços: listas grandes (estoque, catálogo) não gastam o tempo de processamento
+ * do plano gratuito (10 ms por chamada) convertendo milhares de linhas.
+ */
+export async function listarComoTexto(ctx: Contexto, tabela: NomeTabela, opcoes: { lixeira?: boolean } = {}): Promise<string> {
+  exigirLeitura(ctx, tabela);
+  const r = regra(ctx.usuario.perfil, tabela);
+  const ate = await ultimaSeq(ctx.env.DB);
+  const condicoes = [opcoes.lixeira ? 'excluido_em IS NOT NULL' : 'excluido_em IS NULL'];
+  if (r.linhas) condicoes.push(`(${r.linhas.sql})`);
+  const objeto = `json_object(${camposVisiveis(ctx.usuario.perfil, tabela)
+    .map((c) => `'${c}', ${campoJson(tabela, c)}`)
+    .join(', ')})`;
+  const { results } = await ctx.env.DB.prepare(
+    `SELECT json_group_array(json(j)) AS parte FROM (
+       SELECT ${objeto} AS j, (ROW_NUMBER() OVER (ORDER BY criado_em, id) - 1) / 400 AS grupo
+       FROM ${tabela} WHERE ${condicoes.join(' AND ')} ORDER BY criado_em, id
+     ) GROUP BY grupo ORDER BY grupo`,
+  ).all<{ parte: string }>();
+  const partes = results.map((x) => x.parte.slice(1, -1)).filter(Boolean);
+  return `{"ate":${ate},"registros":[${partes.join(',')}]}`;
 }
 
 export async function obter(ctx: Contexto, tabela: NomeTabela, id: string) {
@@ -154,6 +191,7 @@ async function conflito(ctx: Contexto, tabela: NomeTabela, id: string, versaoBas
 }
 
 const ehFalhaDeConferencia = (e: unknown) => String(e instanceof Error ? e.message : e).includes('versao_desatualizada');
+const ehSaldoInsuficiente = (e: unknown) => String(e instanceof Error ? e.message : e).includes('saldo_insuficiente');
 
 // ---------------------------------------------------------------- gravação
 
@@ -174,6 +212,7 @@ async function executar(
     resultados = await ctx.env.DB.batch(comandos);
   } catch (e) {
     if (ehFalhaDeConferencia(e) && versaoBase !== null) return conflito(ctx, tabela, id, versaoBase);
+    if (ehSaldoInsuficiente(e)) throw new ErroApi(409, 'saldo_insuficiente', 'Saldo insuficiente: com esta operação o estoque do material ficaria negativo.');
     throw erroDoBanco(e) ?? e;
   }
   const seq = (resultados.at(-2)?.results?.[0] as { id: number } | undefined)?.id ?? 0;
@@ -258,6 +297,7 @@ export async function criar(ctx: Contexto, tabela: NomeTabela, corpo: { id?: unk
       `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por${nomes.map((n) => ', ' + n).join('')})
        VALUES (?, 1, ?, ?, ?, ?${nomes.map(() => ', ?').join('')})`,
     ).bind(id, momento, ctx.usuario.id, momento, ctx.usuario.id, ...nomes.map((n) => dados[n] ?? null)),
+    ...(ganchos[tabela]?.conferencias?.(ctx, 'criar', null, dados, id) ?? []),
     inserir,
     completar,
     ctx.env.DB.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id),
@@ -272,7 +312,13 @@ function versaoDoCorpo(versao: unknown): number {
   return versao as number;
 }
 
-export async function alterar(ctx: Contexto, tabela: NomeTabela, id: string, corpo: { versao?: unknown; dados?: unknown }) {
+export async function alterar(
+  ctx: Contexto,
+  tabela: NomeTabela,
+  id: string,
+  corpo: { versao?: unknown; dados?: unknown },
+  sistema: Record<string, string | number | null> = {},
+) {
   exigirGravacao(ctx, tabela);
   const versao = versaoDoCorpo(corpo.versao);
   const def = TABELAS[tabela] as DefTabela;
@@ -280,7 +326,7 @@ export async function alterar(ctx: Contexto, tabela: NomeTabela, id: string, cor
   if (!atual || !filtrarRegistro(ctx.usuario.perfil, tabela, atual)) throw new ErroApi(404, 'nao_encontrado', 'Registro não encontrado.');
   if (atual.versao !== versao || atual.excluido_em !== null) return conflito(ctx, tabela, id, versao);
   travado(def, atual);
-  const dados = prepararDados(ctx, tabela, corpo.dados, false);
+  const dados = { ...prepararDados(ctx, tabela, corpo.dados, false), ...sistema };
   await ganchos[tabela]?.antes?.(ctx, 'alterar', atual, dados);
   const mudados = Object.keys(dados).filter((nome) => !iguais(deBanco(tabela, { [nome]: dados[nome] })[nome], atual[nome]));
   if (!mudados.length) return { seq: 0, registro: filtrarRegistro(ctx.usuario.perfil, tabela, atual) };
@@ -293,6 +339,7 @@ export async function alterar(ctx: Contexto, tabela: NomeTabela, id: string, cor
       `UPDATE ${tabela} SET ${mudados.map((n) => `${n} = ?`).join(', ')}, versao = versao + 1, alterado_em = ?, alterado_por = ?
        WHERE id = ? AND versao = ?`,
     ).bind(...mudados.map((n) => dados[n] ?? null), momento, ctx.usuario.id, id, versao),
+    ...(ganchos[tabela]?.conferencias?.(ctx, 'alterar', atual, dados, id) ?? []),
     completar,
     ctx.env.DB.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id),
   ]);
@@ -320,6 +367,7 @@ async function lixeira(ctx: Contexto, tabela: NomeTabela, id: string, corpo: { v
     ctx.env.DB.prepare(
       `UPDATE ${tabela} SET excluido_em = ?, versao = versao + 1, alterado_em = ?, alterado_por = ? WHERE id = ? AND versao = ?`,
     ).bind(acao === 'excluir' ? momento : null, momento, ctx.usuario.id, id, versao),
+    ...(ganchos[tabela]?.conferencias?.(ctx, acao, atual, {}, id) ?? []),
     completar,
     ctx.env.DB.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id),
   ]);
@@ -354,4 +402,81 @@ export async function apagar(ctx: Contexto, tabela: NomeTabela, id: string, corp
   ]);
   depoisDeGravar(ctx, tabela, 'apagar', { registro: null, seq: resultado.seq }, atual, id);
   return { seq: resultado.seq, registro: null };
+}
+
+
+/** Valor escrito direto no SQL (para inserções em lote, sem o limite de parâmetros por comando). */
+function literal(v: string | number | null): string {
+  if (v === null) return 'NULL';
+  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'NULL';
+  return `'${v.replace(/\u0000/g, '').replace(/'/g, "''")}'`;
+}
+
+/**
+ * Inserção em lote (importações). Os valores passam pela mesma validação da gravação normal;
+ * cada grupo de linhas vira um único INSERT com várias linhas e um único INSERT no histórico,
+ * na mesma transação. No fim, os aparelhos recarregam a tabela (em vez de um aviso por linha).
+ * Não confere permissões: quem chama (rotas de importação) confere antes.
+ */
+export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: Record<string, unknown>[], origem = 'importação') {
+  if (!linhas.length) return { inseridos: 0, seq: 0, ids: [] as string[] };
+  const def = TABELAS[tabela] as DefTabela;
+  const momento = agora();
+  const preparadas = linhas.map((l) => {
+    const id = typeof l.id === 'string' && ID_VALIDO.test(l.id) ? l.id : crypto.randomUUID();
+    const criadoEm = typeof l.criado_em === 'string' && Number.isFinite(Date.parse(l.criado_em)) ? new Date(l.criado_em).toISOString() : momento;
+    const valores: Record<string, string | number | null> = {};
+    for (const [nome, campo] of Object.entries(def.campos)) {
+      if (nome in l) valores[nome] = paraBanco(nome, campo, l[nome]);
+      else if (campo.obrigatorio) paraBanco(nome, campo, undefined);
+    }
+    return { id, criadoEm, valores };
+  });
+  const nomes = [...new Set(preparadas.flatMap((p) => Object.keys(p.valores)))];
+  const foto = fotoSql(tabela);
+  const usuario = literal(ctx.usuario.id);
+  // Grupos de até 60 linhas e ~60 KB de SQL (o D1 aceita comandos de até 100 KB).
+  const grupos: (typeof preparadas)[] = [];
+  let grupo: typeof preparadas = [];
+  let tamanho = 0;
+  for (const p of preparadas) {
+    const t = JSON.stringify(p.valores).length + 120;
+    if (grupo.length && (grupo.length >= 60 || tamanho + t > 60_000)) {
+      grupos.push(grupo);
+      grupo = [];
+      tamanho = 0;
+    }
+    grupo.push(p);
+    tamanho += t;
+  }
+  if (grupo.length) grupos.push(grupo);
+  let ultimo = 0;
+  // Até 5 grupos por chamada ao banco; cada chamada é uma transação (tudo ou nada).
+  for (let i = 0; i < grupos.length; i += 5) {
+    const comandos: D1PreparedStatement[] = [];
+    for (const g of grupos.slice(i, i + 5)) {
+      const valores = g
+        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(momento), usuario, ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
+        .join(',\n');
+      comandos.push(
+        ctx.env.DB.prepare(
+          `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por${nomes.map((n) => ', ' + n).join('')}) VALUES ${valores}`,
+        ),
+        ctx.env.DB.prepare(
+          `INSERT INTO historico (tabela, registro_id, acao, versao, usuario_id, usuario_nome, em, campos, antes, depois)
+           SELECT ?, id, 'criar', 1, ?, ?, ?, ?, NULL, ${foto} FROM ${tabela} WHERE id IN (${g.map((p) => literal(p.id)).join(', ')}) RETURNING id`,
+        ).bind(tabela, ctx.usuario.id, `${ctx.usuario.nome} (${origem})`, momento, JSON.stringify(nomes)),
+      );
+    }
+    let resultados: D1Result[];
+    try {
+      resultados = await ctx.env.DB.batch(comandos);
+    } catch (e) {
+      throw erroDoBanco(e) ?? e;
+    }
+    for (const r of resultados) for (const linha of (r.results ?? []) as { id?: number }[]) ultimo = Math.max(ultimo, linha.id ?? 0);
+  }
+  const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
+  ctx.esperar(sala.recarregar([tabela], ultimo).catch(() => 0));
+  return { inseridos: preparadas.length, seq: ultimo, ids: preparadas.map((p) => p.id) };
 }

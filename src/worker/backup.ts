@@ -1,15 +1,41 @@
 // Cópia completa da base: download pelos administradores e cópia semanal guardada no R2.
+//
+// O JSON é montado pelo próprio banco (json_group_array, em pedaços): assim o Worker não gasta o
+// tempo de processamento do plano gratuito (10 ms por chamada) convertendo milhares de linhas.
+// O formato é o de sempre: { sistema, gerado_em, tabelas: { nome: [linhas como estão no banco] } }.
 
-import { NOMES_TABELAS } from '../shared/tabelas';
+import { CAMPOS_COMUNS, NOMES_TABELAS, TABELAS } from '../shared/tabelas';
 import type { Env } from './env';
 
-export async function exportarBase(env: Env) {
-  const tabelas: Record<string, unknown[]> = {};
-  for (const tabela of [...NOMES_TABELAS, 'historico']) {
-    const { results } = await env.DB.prepare(`SELECT * FROM ${tabela} ORDER BY rowid`).all();
-    tabelas[tabela] = results;
-  }
-  return { sistema: 'Gestão da Oficina v2', gerado_em: new Date().toISOString(), tabelas };
+const COLUNAS_HISTORICO = ['id', 'tabela', 'registro_id', 'acao', 'versao', 'usuario_id', 'usuario_nome', 'em', 'campos', 'antes', 'depois'];
+
+/** Colunas de cada tabela (as mesmas do banco; um teste confere que não falta nenhuma). */
+export function colunasDoBanco(tabela: string): string[] {
+  if (tabela === 'historico') return COLUNAS_HISTORICO;
+  return [...CAMPOS_COMUNS, ...Object.keys(TABELAS[tabela as keyof typeof TABELAS].campos)];
+}
+
+export async function exportarBase(env: Env): Promise<{ gerado_em: string; texto: string }> {
+  const gerado_em = new Date().toISOString();
+  const tabelas = [...NOMES_TABELAS, 'historico'];
+  const consultas = tabelas.map((tabela) => {
+    const colunas = colunasDoBanco(tabela);
+    // O histórico guarda fotos inteiras dos registros: pedaços menores (o D1 limita cada valor a 2 MB).
+    const porPedaco = tabela === 'historico' ? 150 : 400;
+    return env.DB.prepare(
+      `SELECT json_group_array(json(j)) AS parte FROM (
+         SELECT json_object(${colunas.map((c) => `'${c}', ${c}`).join(', ')}) AS j, (ROW_NUMBER() OVER (ORDER BY rowid) - 1) / ${porPedaco} AS grupo
+         FROM ${tabela} ORDER BY rowid
+       ) GROUP BY grupo ORDER BY grupo`,
+    );
+  });
+  const resultados = await env.DB.batch<{ parte: string }>(consultas);
+  const partes = tabelas.map((tabela, i) => {
+    const pedacos = (resultados[i].results ?? []).map((r) => r.parte.slice(1, -1)).filter(Boolean);
+    return `${JSON.stringify(tabela)}:[${pedacos.join(',')}]`;
+  });
+  const texto = `{"sistema":"Gestão da Oficina v2","gerado_em":${JSON.stringify(gerado_em)},"tabelas":{${partes.join(',')}}}`;
+  return { gerado_em, texto };
 }
 
 const PREFIXO = 'backups/';
@@ -17,7 +43,7 @@ const PREFIXO = 'backups/';
 export async function guardarCopiaSemanal(env: Env) {
   const copia = await exportarBase(env);
   const nome = `${PREFIXO}oficina-${copia.gerado_em.slice(0, 10)}.json`;
-  await env.ARQUIVOS.put(nome, JSON.stringify(copia), {
+  await env.ARQUIVOS.put(nome, copia.texto, {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
   return nome;

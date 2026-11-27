@@ -66,7 +66,16 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
   despesas_extras: { administrador: TUDO, vendas: VE_SEM_VALORES, almoxarifado: NADA },
 
   // Estoque: vendas vê catálogo e custos; almoxarifado lança quantidades, sem valores.
-  materiais: { administrador: TUDO, vendas: VE, almoxarifado: VE_SEM_VALORES },
+  // O almoxarifado cadastra materiais novos (sem custo) e não vê o catálogo de referência (não tem saldo).
+  materiais: {
+    administrador: TUDO,
+    vendas: VE,
+    almoxarifado: {
+      ler: 'sem_valores',
+      gravar: ['nome', 'tipo', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
+      linhas: { sql: 'catalogo = 0', js: (r) => !r.catalogo },
+    },
+  },
   movimentacoes: {
     administrador: TUDO,
     vendas: VE,

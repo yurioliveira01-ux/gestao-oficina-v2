@@ -1,0 +1,203 @@
+// Estoque no servidor: regras das movimentações (saldo nunca negativo, na mesma transação),
+// foto da nota fiscal no R2 e importação do CSV do MarcenPro.
+
+import type { Registro } from '../shared/tabelas';
+import type { Acao } from '../shared/api';
+import { ErroApi } from './conversao';
+import { alterar, inserirEmLote, obter, registrarGancho, type Contexto } from './registros';
+import {
+  FOLGA,
+  MOTIVO_SALDO_INICIAL,
+  combinarEstoque,
+  formatarQuantidade,
+  variacaoDoSaldo,
+  type LinhaEstoque,
+} from '../regras/estoque';
+import { hojeEmSaoPaulo } from '../regras';
+
+const SOMA_SALDO = `SELECT COALESCE(SUM(CASE WHEN sentido = 'saida' THEN -quantidade ELSE quantidade END), 0)
+  FROM movimentacoes WHERE material_id = ? AND excluido_em IS NULL`;
+
+async function saldoAtual(ctx: Contexto, materialId: string) {
+  const linha = await ctx.env.DB.prepare(`SELECT (${SOMA_SALDO}) AS saldo`).bind(materialId).first<{ saldo: number }>();
+  return Math.round((linha?.saldo ?? 0) * 1e9) / 1e9;
+}
+
+/**
+ * Comandos que, dentro da transação e depois da gravação, desfazem tudo se o saldo de algum material
+ * que diminuiu ficou negativo. Entradas nunca são recusadas, mesmo com saldo antigo negativo.
+ */
+export function conferenciasDoSaldo(db: D1Database, acao: Acao, atual: Registro | null, dados: Record<string, unknown>) {
+  const comandos: D1PreparedStatement[] = [];
+  for (const [materialId, variacao] of variacaoDoSaldo(acao, atual, dados)) {
+    if (variacao >= 0) continue;
+    comandos.push(db.prepare(`INSERT INTO _conferencia (motivo, ok) SELECT 'saldo', 0 WHERE (${SOMA_SALDO}) < ?`).bind(materialId, -FOLGA));
+  }
+  return comandos;
+}
+
+registrarGancho('movimentacoes', {
+  async antes(ctx, acao, atual, dados) {
+    if (acao === 'apagar') return;
+    if (acao === 'criar' || acao === 'alterar') {
+      const r = { ...(atual ?? {}), ...dados } as Record<string, unknown>;
+      const material = await ctx.env.DB.prepare('SELECT nome, unidade, catalogo, custo_unitario, excluido_em FROM materiais WHERE id = ?')
+        .bind(r.material_id)
+        .first<{ nome: string; unidade: string; catalogo: number; custo_unitario: number | null; excluido_em: string | null }>();
+      if (!material) throw new ErroApi(422, 'campo_invalido', 'Material não encontrado.', { campo: 'material_id' });
+      if (material.catalogo) throw new ErroApi(422, 'campo_invalido', 'Materiais do catálogo de referência não têm saldo.', { campo: 'material_id' });
+      if (material.excluido_em && acao === 'criar') throw new ErroApi(422, 'campo_invalido', 'Este material está na lixeira.', { campo: 'material_id' });
+      if (r.sentido === 'saida') {
+        // Saída: não tem nota; uso geral ou para um projeto; a equipe vem de quem retirou.
+        if (atual?.sentido !== 'saida' || 'fornecedor' in dados) dados.fornecedor = null;
+        if (atual?.sentido !== 'saida' || 'nota_numero' in dados) dados.nota_numero = null;
+        const destino = r.destino ?? 'geral';
+        if (dados.destino === undefined && !atual?.destino) dados.destino = destino;
+        if (destino === 'projeto') {
+          if (!r.producao_id) throw new ErroApi(422, 'campo_invalido', 'Selecione o projeto que vai receber o material.', { campo: 'producao_id' });
+          const projeto = await ctx.env.DB.prepare('SELECT etapa FROM producao WHERE id = ? AND excluido_em IS NULL').bind(r.producao_id).first();
+          if (!projeto) throw new ErroApi(422, 'campo_invalido', 'Projeto não encontrado na produção.', { campo: 'producao_id' });
+        } else if (r.producao_id) dados.producao_id = null;
+        if (r.integrante_id && ('integrante_id' in dados || !r.equipe_id)) {
+          const integrante = await ctx.env.DB.prepare('SELECT equipe_id FROM integrantes WHERE id = ?').bind(r.integrante_id).first<{ equipe_id: string }>();
+          if (!integrante) throw new ErroApi(422, 'campo_invalido', 'Integrante não encontrado.', { campo: 'integrante_id' });
+          if (!('equipe_id' in dados)) dados.equipe_id = integrante.equipe_id;
+        }
+        // O custo da saída é o custo cadastrado do material (o almoxarifado não vê nem informa valores).
+        if (acao === 'criar' && dados.custo_unitario == null) dados.custo_unitario = material.custo_unitario ?? null;
+      } else if (acao === 'criar' || 'sentido' in dados) {
+        // Entrada: não tem quem retirou nem destino.
+        for (const campo of ['integrante_id', 'equipe_id', 'destino', 'producao_id']) if (acao === 'criar' || r[campo] != null) dados[campo] = null;
+      }
+    }
+    // Conferência amigável (com o saldo na mensagem). A garantia é a conferência dentro da transação.
+    for (const [materialId, variacao] of variacaoDoSaldo(acao, atual, dados)) {
+      if (variacao >= 0) continue;
+      const saldo = await saldoAtual(ctx, materialId);
+      if (saldo + variacao < -FOLGA) {
+        const m = await ctx.env.DB.prepare('SELECT nome, unidade FROM materiais WHERE id = ?').bind(materialId).first<{ nome: string; unidade: string }>();
+        throw new ErroApi(
+          409,
+          'saldo_insuficiente',
+          `Saldo insuficiente: há ${formatarQuantidade(saldo)} ${m?.unidade ?? ''} de ${m?.nome ?? 'material'} no estoque.`.replace(/\s+/g, ' '),
+          { saldo },
+        );
+      }
+    }
+  },
+  conferencias: (ctx, acao, atual, dados) => conferenciasDoSaldo(ctx.env.DB, acao, atual, dados),
+  depois(ctx, acao, _registro, anterior) {
+    if (acao !== 'apagar' || !anterior) return;
+    const chave = String((anterior as Registro).nota_foto ?? '');
+    if (chave) ctx.esperar(ctx.env.ARQUIVOS.delete(chave).catch(() => {}));
+  },
+});
+
+// ---------------------------------------------------------------- foto da nota
+
+export const LIMITE_FOTO = 15 * 1024 * 1024;
+const TIPOS_FOTO: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'application/pdf': 'pdf',
+};
+
+/** Recebe a foto (ou PDF) da nota e liga à movimentação. Cabeçalho X-Versao: a versão que está na tela. */
+export async function enviarNota(ctx: Contexto, req: Request, id: string) {
+  const tipo = (req.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!TIPOS_FOTO[tipo]) throw new ErroApi(422, 'tipo_invalido', 'Envie uma foto (JPG, PNG, WEBP, HEIC) ou um PDF da nota.');
+  const tamanho = Number(req.headers.get('Content-Length'));
+  if (!Number.isFinite(tamanho) || tamanho <= 0 || !req.body) throw new ErroApi(400, 'arquivo_vazio', 'A foto está vazia.');
+  if (tamanho > LIMITE_FOTO) throw new ErroApi(413, 'arquivo_grande', 'O limite é de 15 MB por foto.');
+  const atual = await obter(ctx, 'movimentacoes', id);
+  if (atual.sentido !== 'entrada') throw new ErroApi(422, 'so_entrada', 'A nota só vale para entradas.');
+  const chave = `notas/${id}/${crypto.randomUUID()}.${TIPOS_FOTO[tipo]}`;
+  await ctx.env.ARQUIVOS.put(chave, req.body, { httpMetadata: { contentType: tipo } });
+  try {
+    const r = await alterar(ctx, 'movimentacoes', id, { versao: Number(req.headers.get('X-Versao')), dados: {} }, { nota_foto: chave });
+    const anterior = String(atual.nota_foto ?? '');
+    if (anterior && anterior !== chave) ctx.esperar(ctx.env.ARQUIVOS.delete(anterior).catch(() => {}));
+    return r;
+  } catch (e) {
+    await ctx.env.ARQUIVOS.delete(chave).catch(() => {});
+    throw e;
+  }
+}
+
+export async function baixarNota(ctx: Contexto, id: string) {
+  const mov = await obter(ctx, 'movimentacoes', id);
+  const chave = String(mov.nota_foto ?? '');
+  const objeto = chave && (await ctx.env.ARQUIVOS.get(chave));
+  if (!objeto) throw new ErroApi(404, 'arquivo_ausente', 'Esta entrada não tem foto da nota.');
+  return new Response(objeto.body, {
+    headers: {
+      'Content-Type': objeto.httpMetadata?.contentType ?? 'application/octet-stream',
+      'Content-Disposition': `inline; filename="nota-${id}.${chave.split('.').pop()}"`,
+      'Cache-Control': 'private, max-age=3600',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+    },
+  });
+}
+
+// ---------------------------------------------------------------- CSV do MarcenPro
+
+const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : NaN);
+
+/**
+ * Importa um trecho do CSV (o aparelho lê o arquivo e manda em partes de até 300 linhas).
+ * Cadastros com o mesmo nome, tipo e unidade são preservados, como no v84.
+ */
+export async function importarMarcenPro(ctx: Contexto, corpo: Record<string, unknown>) {
+  const brutas = Array.isArray(corpo.linhas) ? corpo.linhas : null;
+  if (!brutas || !brutas.length) throw new ErroApi(400, 'sem_linhas', 'Nenhuma linha para importar.');
+  if (brutas.length > 300) throw new ErroApi(413, 'linhas_demais', 'Envie no máximo 300 linhas por vez.');
+  const linhas: LinhaEstoque[] = brutas.map((b, i) => {
+    const x = (b ?? {}) as Record<string, unknown>;
+    const l = {
+      nome: texto(x.nome),
+      tipo: texto(x.tipo),
+      unidade: texto(x.unidade),
+      custo: numero(x.custo),
+      quantidade: numero(x.quantidade),
+      minimo: numero(x.minimo),
+      fornecedor: texto(x.fornecedor),
+      descricao: texto(x.descricao),
+    };
+    if (!l.nome || !l.tipo || !l.unidade || [l.custo, l.quantidade, l.minimo].some((n) => !Number.isFinite(n)))
+      throw new ErroApi(422, 'linha_invalida', `Revise os dados do registro ${i + 1 + Number(corpo.inicio ?? 0)} no CSV.`);
+    return l;
+  });
+  const { results: existentes } = await ctx.env.DB.prepare('SELECT nome, tipo, unidade FROM materiais WHERE excluido_em IS NULL AND catalogo = 0').all();
+  const { novas, ignoradas } = combinarEstoque(linhas, existentes);
+  const materiais = novas.map((l) => ({
+    id: crypto.randomUUID(),
+    nome: l.nome,
+    tipo: l.tipo,
+    unidade: l.unidade,
+    custo_unitario: l.custo,
+    estoque_minimo: l.minimo,
+    fornecedor: l.fornecedor || null,
+    descricao: l.descricao || null,
+    catalogo: 0,
+  }));
+  const data = hojeEmSaoPaulo();
+  const movimentacoes = novas
+    .map((l, i) => ({ l, id: materiais[i].id }))
+    .filter(({ l }) => l.quantidade > 0)
+    .map(({ l, id }) => ({
+      material_id: id,
+      sentido: 'entrada',
+      quantidade: l.quantidade,
+      data,
+      custo_unitario: l.custo,
+      motivo: MOTIVO_SALDO_INICIAL,
+    }));
+  await inserirEmLote(ctx, 'materiais', materiais, 'importação do MarcenPro');
+  await inserirEmLote(ctx, 'movimentacoes', movimentacoes, 'importação do MarcenPro');
+  return { materiais: materiais.length, movimentacoes: movimentacoes.length, ignoradas };
+}

@@ -335,3 +335,74 @@ details.cartao > summary { cursor: pointer; display: flex; gap: 8px; align-items
 .campo-auto .erro { display: block; }
 .lista-aprovacao { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
 .primeira-maiuscula::first-letter { text-transform: uppercase; }
+
+/* ------------------------------------------------------------ estoque (etapa 5) */
+.aviso-sucesso { background: var(--ok-claro); color: var(--ok); border-radius: var(--raio); padding: 12px 16px; margin: 0 0 16px; font-weight: 500; }
+.selo.alerta { background: var(--aviso-claro); color: var(--aviso); border: none; margin-left: 6px; }
+.fino.bloco { display: block; }
+.numero-grande { display: block; font-size: 1.7rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.indicadores { margin-bottom: 18px; }
+.indicadores button.cartao { text-align: left; font: inherit; color: inherit; cursor: pointer; display: block; width: 100%; }
+.indicadores .cartao.selecionado { border-color: var(--aviso); box-shadow: 0 0 0 2px var(--aviso-claro); }
+.acoes-linha { white-space: nowrap; text-align: right; }
+.acoes-linha button + button { margin-left: 6px; }
+td.quantidade.entrada, .quantidade.entrada { color: var(--ok); font-weight: 600; }
+td.quantidade.saida, .quantidade.saida { color: var(--erro); font-weight: 600; }
+
+.botoes-grandes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+.botao-grande { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 180px; border-radius: 16px; font-size: 1.25rem; font-weight: 700; border: 2px solid transparent; box-shadow: var(--sombra); }
+.botao-grande .sinal { font-size: 2.6rem; line-height: 1; }
+.botao-grande .fino { font-weight: 400; font-size: 0.85rem; }
+.botao-grande.entrada { background: var(--ok-claro); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+.botao-grande.saida { background: var(--erro-claro); color: var(--erro); border-color: color-mix(in srgb, var(--erro) 30%, transparent); }
+.botao-grande:active { transform: scale(0.98); }
+.botao-grande .fino { color: inherit; opacity: 0.85; }
+
+.form-rapido input, .form-rapido select { font-size: 1.05rem; min-height: 48px; }
+.form-rapido .grade-campos { margin-top: 12px; }
+button.grande { min-height: 54px; font-size: 1.1rem; padding: 0 28px; width: 100%; max-width: 420px; }
+.seletor-material .opcoes-material { display: grid; gap: 8px; margin-top: 8px; }
+.opcao-material { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; background: var(--superficie-2); border: 1px solid var(--borda); border-radius: var(--raio); color: var(--texto); min-height: 52px; height: auto; }
+.opcao-material:hover { border-color: var(--acento); }
+.material-escolhido { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px; border: 2px solid var(--acento); border-radius: var(--raio); background: var(--acento-claro); }
+.material-escolhido strong { display: block; }
+.cartao-interno { border: 1px dashed var(--borda); border-radius: var(--raio); padding: 14px; margin-top: 10px; background: var(--superficie-2); }
+.escolha-destino { display: flex; gap: 10px; border: none; padding: 0; margin: 16px 0 4px; flex-wrap: wrap; }
+.escolha-destino legend { font-size: 0.85rem; color: var(--texto-suave); margin-bottom: 6px; font-weight: 600; }
+.escolha-destino label { flex: 1 1 140px; display: flex; align-items: center; gap: 8px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: var(--raio); cursor: pointer; min-height: 48px; }
+.escolha-destino label.marcado { border-color: var(--acento-forte); background: var(--acento-claro); font-weight: 600; }
+.escolha-destino input { width: 20px; height: 20px; min-height: 0; accent-color: var(--acento-forte); }
+.foto-nota { margin-top: 14px; }
+.lista-movimentos { list-style: none; padding: 0; margin: 0; }
+.lista-movimentos li { display: grid; grid-template-columns: 90px 1fr auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--borda); }
+.lista-movimentos li:last-child { border-bottom: none; }
+.lista-movimentos .quantidade { font-variant-numeric: tabular-nums; }
+
+.entrada-sem-custo-topo { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.entrada-sem-custo h3 { margin: 0 0 4px; }
+.miniatura-nota { flex: none; width: 120px; height: 120px; border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--superficie-2); text-align: center; font-size: 0.85rem; color: var(--texto-suave); flex-direction: column; cursor: pointer; }
+.miniatura-nota img { width: 100%; height: 100%; object-fit: cover; }
+.entrada-sem-custo form { margin-top: 12px; align-items: end; }
+
+@media (max-width: 720px) {
+  .botoes-grandes { grid-template-columns: 1fr; }
+  .botao-grande { min-height: 130px; }
+  .miniatura-nota { width: 84px; height: 84px; }
+  .lista-movimentos li { grid-template-columns: 80px 1fr; }
+  .lista-movimentos li > button { grid-column: 2; justify-self: start; }
+}
+.grade-cartoes.indicadores { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.cartao.sem-margem > p, .cartao.sem-margem > .acoes { padding: 10px 16px; margin: 0; }
+@media (max-width: 720px) {
+  .grade-cartoes.indicadores { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .grade-cartoes.indicadores .cartao { padding: 12px; }
+  .numero-grande { font-size: 1.35rem; }
+}
+button.grande { justify-content: center; text-align: center; }
+.escondido { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.botao-foto { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: 48px; cursor: pointer; width: fit-content; }
+.foto-nota .campo-rotulo { display: block; margin-bottom: 6px; }
+@media (max-width: 720px) {
+  .tabela-estoque .col-min, .tabela-estoque .acoes-linha, .tabela-estoque .col-custo { display: none; }
+  .tabela-estoque td.valor { white-space: nowrap; text-align: right; }
+}

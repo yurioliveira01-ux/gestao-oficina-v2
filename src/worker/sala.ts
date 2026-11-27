@@ -53,6 +53,20 @@ export class Sala extends DurableObject<Env> {
     return enviados;
   }
 
+  /** Depois de uma importação: os aparelhos recarregam as tabelas inteiras. */
+  async recarregar(tabelas: string[], ate: number): Promise<number> {
+    const conexoes = this.ctx.getWebSockets();
+    const msg = JSON.stringify({ tipo: 'recarregar', tabelas, ate } satisfies MensagemTempoReal);
+    for (const ws of conexoes) {
+      try {
+        ws.send(msg);
+      } catch {
+        // fechando
+      }
+    }
+    return conexoes.length;
+  }
+
   /** Fecha as conexões de um usuário (desativado, excluído ou com perfil trocado). */
   async encerrarSessoes(usuarioId: string, motivo: string): Promise<number> {
     const conexoes = this.ctx.getWebSockets(`usuario:${usuarioId}`);

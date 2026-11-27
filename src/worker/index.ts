@@ -5,11 +5,12 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin } from './auth';
 import { ErroApi } from './conversao';
-import { alterar, apagar, criar, excluir, listar, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
+import { alterar, apagar, criar, excluir, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
 import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
 import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
 import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
+import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
@@ -91,7 +92,7 @@ app.get('/api/historico', exigirAdministrador, async (c) => {
 
 app.get('/api/backup', exigirAdministrador, async (c) => {
   const copia = await exportarBase(c.env);
-  return new Response(JSON.stringify(copia), {
+  return new Response(copia.texto, {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Disposition': `attachment; filename="oficina-${copia.gerado_em.slice(0, 10)}.json"`,
@@ -123,10 +124,18 @@ app.post('/api/briefings/:id/anexos/:categoria', async (c) =>
 );
 app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.param('id') ?? '', c.req.query('abrir') === '1'));
 
+// ---------------------------------------------------------------- estoque
+
+app.post('/api/movimentacoes/:id/nota', async (c) => c.json(await enviarNota(contexto(c), c.req.raw, c.req.param('id') ?? '')));
+app.get('/api/movimentacoes/:id/nota', async (c) => baixarNota(contexto(c), c.req.param('id') ?? ''));
+app.post('/api/estoque/importar-marcenpro', exigirAdministrador, async (c) => c.json(await importarMarcenPro(contexto(c), await corpo(c))));
+
 // ---------------------------------------------------------------- registros (todas as tabelas)
 
 app.get('/api/t/:tabela', async (c) =>
-  c.json(await listar(contexto(c), nomeTabela(c.req.param('tabela')), { lixeira: c.req.query('lixeira') === '1' })),
+  c.body(await listarComoTexto(contexto(c), nomeTabela(c.req.param('tabela')), { lixeira: c.req.query('lixeira') === '1' }), 200, {
+    'Content-Type': 'application/json; charset=utf-8',
+  }),
 );
 app.get('/api/t/:tabela/:id', async (c) => c.json({ registro: await obter(contexto(c), nomeTabela(c.req.param('tabela')), c.req.param('id')) }));
 app.post('/api/t/:tabela', async (c) => c.json(await criar(contexto(c), nomeTabela(c.req.param('tabela')), await corpo(c)), 201));

@@ -13,6 +13,8 @@ import { itemTotal, cents } from '../../regras/nucleo/precificacao';
 import { materialLabels } from '../../regras/nucleo/custos';
 import { useOrcamentos, tituloOrcamento, type Orcamento } from './orcamentos/dados';
 import { Linhas } from './orcamentos/Editor';
+import { qtd, useEstoque } from './estoque/dados';
+import { useDescricaoMovimentacao } from './estoque/EntradaSaida';
 
 const assinar = (f: () => void) => {
   window.addEventListener('hashchange', f);
@@ -94,6 +96,68 @@ function Cartao({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
 
 // ------------------------------------------------------------ ficha do projeto
 
+/** Material que saiu do estoque para este projeto (com o valor pelo custo cadastrado, para a administração). */
+function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string; admin: boolean; podeLancar: boolean }) {
+  const estoque = useEstoque();
+  const descrever = useDescricaoMovimentacao();
+  const saidas = estoque.movimentacoes.lista
+    .filter((m) => m.sentido === 'saida' && m.producao_id === producaoId)
+    .sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')) || b.criado_em.localeCompare(a.criado_em));
+  const valor = (m: Registro) => (typeof m.custo_unitario === 'number' ? cents(Number(m.quantidade) * m.custo_unitario) : NaN);
+  const total = saidas.reduce((t, m) => t + (Number.isFinite(valor(m)) ? valor(m) : 0), 0);
+  const semCusto = saidas.filter((m) => !Number.isFinite(valor(m))).length;
+  return (
+    <div className="cartao">
+      <div className="barra-titulo">
+        <h2>Saídas do estoque para este projeto</h2>
+        {podeLancar && (
+          <a className="botao secundario" href={`#/entrada-saida?modo=saida&projeto=${producaoId}`}>
+            Registrar saída
+          </a>
+        )}
+      </div>
+      {saidas.length ? (
+        <div className="rolagem">
+          <table className="tabela compacta">
+            <thead>
+              <tr>
+                <th>Data</th>
+                <th>Material</th>
+                <th>Qtd.</th>
+                <th>Detalhes</th>
+                {admin && <th>Valor</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {saidas.map((m) => {
+                const mat = estoque.material(m.material_id);
+                return (
+                  <tr key={m.id}>
+                    <td>{data(m.data)}</td>
+                    <td>{(mat?.nome as string) ?? 'Material'}</td>
+                    <td className="valor">{qtd(Number(m.quantidade), mat?.unidade)}</td>
+                    <td>{descrever(m)}</td>
+                    {admin && <td className="valor">{reais(valor(m))}</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="fino">Nenhuma saída de material lançada para este projeto.</p>
+      )}
+      {admin && saidas.length > 0 && (
+        <p className="total-linha">
+          Material retirado (custo cadastrado) <strong>{reais(total)}</strong>
+        </p>
+      )}
+      {admin && semCusto > 0 && <p className="fino">{semCusto} saída(s) de material sem custo cadastrado.</p>}
+      <p className="fino">Informativo: o custo real do projeto continua sendo o presumido dos ambientes aprovados ou o ajuste manual em “Materiais e mão de obra”.</p>
+    </div>
+  );
+}
+
 function LinhaDespesa({ x }: { x: Registro }) {
   const e = useEdicao('despesas_extras', x);
   const pode = usePode('despesas_extras');
@@ -148,6 +212,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   const briefings = useTabela('briefings');
   const podeExtra = usePode('despesas_extras');
   const podeAnexos = usePode('anexos');
+  const podeMov = usePode('movimentacoes');
   const [erro, setErro] = useState<string | null>(null);
   const p = projeto.p;
   const minhas = extras.lista.filter((x) => x.producao_id === p.id).sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')));
@@ -165,6 +230,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
     ['cronograma', 'Cronograma e status'],
     ...(admin ? [['custos', 'Materiais e mão de obra']] : []),
     ...(podeExtra.ler ? [['despesas', 'Despesas extras']] : []),
+    ...(podeMov.ler ? [['estoque', 'Saídas do estoque']] : []),
     ...(admin ? [['resultado', 'Resultado']] : []),
     ['arquivos', 'Arquivos'],
   ];
@@ -327,6 +393,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
           <p className="fino">Lucro sobre os custos diretos, antes de impostos, comissões e taxas.</p>
         </div>
       )}
+      {aba === 'estoque' && podeMov.ler && <SaidasDoProjeto producaoId={p.id} admin={admin} podeLancar={podeMov.gravar} />}
       {aba === 'arquivos' && (
         <div className="cartao">
           {briefingsDoProjeto.length ? (
