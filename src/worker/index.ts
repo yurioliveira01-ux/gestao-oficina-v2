@@ -11,6 +11,7 @@ import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './b
 import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
 import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
+import { importarLinhas, originalDoV84 } from './importacao';
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
@@ -129,6 +130,11 @@ app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.p
 app.post('/api/movimentacoes/:id/nota', async (c) => c.json(await enviarNota(contexto(c), c.req.raw, c.req.param('id') ?? '')));
 app.get('/api/movimentacoes/:id/nota', async (c) => baixarNota(contexto(c), c.req.param('id') ?? ''));
 app.post('/api/estoque/importar-marcenpro', exigirAdministrador, async (c) => c.json(await importarMarcenPro(contexto(c), await corpo(c))));
+
+// ---------------------------------------------------------------- importação do v84
+
+app.post('/api/importacao/:tabela', exigirAdministrador, async (c) => c.json(await importarLinhas(contexto(c), c.req.param('tabela') ?? '', await corpo(c))));
+app.get('/api/v84/original/:registro', exigirAdministrador, async (c) => c.json({ registro: await originalDoV84(contexto(c), c.req.param('registro') ?? '') }));
 
 // ---------------------------------------------------------------- registros (todas as tabelas)
 

@@ -34,7 +34,7 @@ export function paraBanco(nome: string, campo: Campo, valor: unknown): string | 
     case 'texto': {
       if (typeof valor !== 'string' && typeof valor !== 'number') throw erro('texto inválido.');
       convertido = String(valor);
-      if (convertido.length > LIMITE_TEXTO) throw erro('texto longo demais.');
+      if (convertido.length > (campo.limite ?? LIMITE_TEXTO)) throw erro('texto longo demais.');
       if (campo.obrigatorio && !convertido.trim()) throw erro('preencha este campo.');
       break;
     }
@@ -70,7 +70,7 @@ export function paraBanco(nome: string, campo: Campo, valor: unknown): string | 
       } catch {
         throw erro('valor inválido.');
       }
-      if (convertido.length > LIMITE_TEXTO) throw erro('conteúdo longo demais.');
+      if (convertido.length > (campo.limite ?? LIMITE_TEXTO)) throw erro('conteúdo longo demais.');
       break;
     }
   }

@@ -451,3 +451,7 @@ tfoot th:first-child { text-align: left; }
   .tabela-lancamentos .c-acoes { grid-area: 3 / 1 / 4 / 3; text-align: left; }
   .tabela-lancamentos .c-acoes:empty { display: none; }
 }
+.original-v84 pre { max-height: 420px; overflow: auto; font-size: 0.8rem; background: var(--superficie-2); padding: 12px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+.conferencia-ok { color: var(--ok); font-weight: 600; }
+.conferencia-falha { color: var(--erro); font-weight: 600; }
+.lista-avisos li { margin: 6px 0; }

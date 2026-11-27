@@ -116,7 +116,7 @@ export async function listarComoTexto(ctx: Contexto, tabela: NomeTabela, opcoes:
     .join(', ')})`;
   const { results } = await ctx.env.DB.prepare(
     `SELECT json_group_array(json(j)) AS parte FROM (
-       SELECT ${objeto} AS j, (ROW_NUMBER() OVER (ORDER BY criado_em, id) - 1) / 400 AS grupo
+       SELECT ${objeto} AS j, (ROW_NUMBER() OVER (ORDER BY criado_em, id) - 1) / ${tabela === 'v84_originais' ? 40 : 400} AS grupo
        FROM ${tabela} WHERE ${condicoes.join(' AND ')} ORDER BY criado_em, id
      ) GROUP BY grupo ORDER BY grupo`,
   ).all<{ parte: string }>();
@@ -425,12 +425,13 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
   const preparadas = linhas.map((l) => {
     const id = typeof l.id === 'string' && ID_VALIDO.test(l.id) ? l.id : crypto.randomUUID();
     const criadoEm = typeof l.criado_em === 'string' && Number.isFinite(Date.parse(l.criado_em)) ? new Date(l.criado_em).toISOString() : momento;
+    const excluidoEm = typeof l.excluido_em === 'string' && Number.isFinite(Date.parse(l.excluido_em)) ? new Date(l.excluido_em).toISOString() : null;
     const valores: Record<string, string | number | null> = {};
     for (const [nome, campo] of Object.entries(def.campos)) {
       if (nome in l) valores[nome] = paraBanco(nome, campo, l[nome]);
       else if (campo.obrigatorio) paraBanco(nome, campo, undefined);
     }
-    return { id, criadoEm, valores };
+    return { id, criadoEm, excluidoEm, valores };
   });
   const nomes = [...new Set(preparadas.flatMap((p) => Object.keys(p.valores)))];
   const foto = fotoSql(tabela);
@@ -456,15 +457,15 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
     const comandos: D1PreparedStatement[] = [];
     for (const g of grupos.slice(i, i + 5)) {
       const valores = g
-        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(momento), usuario, ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
+        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(momento), usuario, literal(p.excluidoEm), ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
         .join(',\n');
       comandos.push(
         ctx.env.DB.prepare(
-          `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por${nomes.map((n) => ', ' + n).join('')}) VALUES ${valores}`,
+          `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por, excluido_em${nomes.map((n) => ', ' + n).join('')}) VALUES ${valores}`,
         ),
         ctx.env.DB.prepare(
           `INSERT INTO historico (tabela, registro_id, acao, versao, usuario_id, usuario_nome, em, campos, antes, depois)
-           SELECT ?, id, 'criar', 1, ?, ?, ?, ?, NULL, ${foto} FROM ${tabela} WHERE id IN (${g.map((p) => literal(p.id)).join(', ')}) RETURNING id`,
+           SELECT ?, id, 'criar', 1, ?, ?, ?, ?, NULL, ${tabela === 'v84_originais' ? 'NULL' : foto} FROM ${tabela} WHERE id IN (${g.map((p) => literal(p.id)).join(', ')}) RETURNING id`,
         ).bind(tabela, ctx.usuario.id, `${ctx.usuario.nome} (${origem})`, momento, JSON.stringify(nomes)),
       );
     }
@@ -479,4 +480,82 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
   const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
   ctx.esperar(sala.recarregar([tabela], ultimo).catch(() => 0));
   return { inseridos: preparadas.length, seq: ultimo, ids: preparadas.map((p) => p.id) };
+}
+
+/**
+ * Atualização em lote (reimportação): grava os campos que mudaram em registros que ninguém editou
+ * no sistema novo (versão 1). Cada atualização confere a versão no próprio comando e entra no histórico.
+ */
+export async function atualizarEmLote(
+  ctx: Contexto,
+  tabela: NomeTabela,
+  linhas: Record<string, unknown>[],
+  origem = 'importação',
+): Promise<{ atualizadas: number; iguais: number; mantidas: number }> {
+  if (!linhas.length) return { atualizadas: 0, iguais: 0, mantidas: 0 };
+  const def = TABELAS[tabela] as DefTabela;
+  const { results } = await ctx.env.DB.prepare(`SELECT * FROM ${tabela} WHERE id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(linhas.map((l) => l.id)))
+    .all<Record<string, unknown>>();
+  const atuais = new Map(results.map((r) => [String(r.id), r]));
+  const momento = agora();
+  const usuario = literal(ctx.usuario.id);
+  const comandos: { sql: string; id: string; campos: string[] }[] = [];
+  let iguais = 0;
+  let mantidas = 0;
+  for (const l of linhas) {
+    const atual = atuais.get(String(l.id));
+    if (!atual) continue;
+    if (Number(atual.versao) !== 1) {
+      mantidas++; // editado no sistema novo: vale o que está aqui
+      continue;
+    }
+    const novos: Record<string, string | number | null> = {};
+    for (const [nome, campo] of Object.entries(def.campos)) if (nome in l) novos[nome] = paraBanco(nome, campo, l[nome]);
+    const excluido = typeof l.excluido_em === 'string' && Number.isFinite(Date.parse(l.excluido_em)) ? new Date(l.excluido_em).toISOString() : null;
+    const mudados = Object.keys(novos).filter((n) => !iguaisNoBanco(atual[n], novos[n]));
+    const lixeiraMudou = (atual.excluido_em === null) !== (excluido === null);
+    if (!mudados.length && !lixeiraMudou) {
+      iguais++;
+      continue;
+    }
+    const sets = [...mudados.map((n) => `${n} = ${literal(novos[n] ?? null)}`), ...(lixeiraMudou ? [`excluido_em = ${literal(excluido)}`] : [])];
+    comandos.push({
+      id: String(l.id),
+      campos: [...mudados, ...(lixeiraMudou ? ['excluido_em'] : [])],
+      sql: `UPDATE ${tabela} SET ${sets.join(', ')}, versao = 2, alterado_em = ${literal(momento)}, alterado_por = ${usuario} WHERE id = ${literal(String(l.id))} AND versao = 1`,
+    });
+  }
+  const foto = fotoSql(tabela);
+  for (let i = 0; i < comandos.length; i += 40) {
+    const parte = comandos.slice(i, i + 40);
+    const lote: D1PreparedStatement[] = [];
+    for (const c of parte) {
+      lote.push(
+        ctx.env.DB.prepare(c.sql),
+        ctx.env.DB.prepare(
+          `INSERT INTO historico (tabela, registro_id, acao, versao, usuario_id, usuario_nome, em, campos, antes, depois)
+           SELECT ?, id, 'alterar', 2, ?, ?, ?, ?, NULL, ${tabela === 'v84_originais' ? 'NULL' : foto} FROM ${tabela} WHERE id = ? AND versao = 2 RETURNING id`,
+        ).bind(tabela, ctx.usuario.id, `${ctx.usuario.nome} (${origem})`, momento, JSON.stringify(c.campos), c.id),
+      );
+    }
+    try {
+      await ctx.env.DB.batch(lote);
+    } catch (e) {
+      throw erroDoBanco(e) ?? e;
+    }
+  }
+  if (comandos.length) {
+    const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
+    ctx.esperar(ultimaSeq(ctx.env.DB).then((seq) => sala.recarregar([tabela], seq)).catch(() => 0));
+  }
+  return { atualizadas: comandos.length, iguais, mantidas };
+}
+
+/** O valor do banco é o mesmo que seria gravado? (números e textos como o SQLite guarda) */
+function iguaisNoBanco(atual: unknown, novo: string | number | null) {
+  if (atual === null || atual === undefined) return novo === null;
+  if (novo === null) return false;
+  if (typeof novo === 'number') return Number(atual) === novo;
+  return String(atual) === novo;
 }

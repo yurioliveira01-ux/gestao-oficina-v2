@@ -20,6 +20,8 @@ export interface Campo {
   sistema?: boolean;
   min?: number;
   max?: number;
+  /** Tamanho máximo do texto (padrão: 20 mil caracteres). */
+  limite?: number;
 }
 
 export interface DefTabela {
@@ -369,6 +371,19 @@ export const TABELAS = {
       nota: i('Nota de 0 a 10', { min: 0, max: 10 }),
       data: d('Data'),
       descricao: t('Descrição ou comentário'),
+    },
+  },
+
+  v84_originais: {
+    rotulo: 'Originais do v84',
+    titulo: (x) => `Original do v84 (${texto(x.tipo)})`,
+    criavel: false,
+    excluivel: false,
+    campos: {
+      tipo: t('Tipo de registro no v84', { obrigatorio: true, sistema: true }),
+      tabela: t('Tabela no sistema novo', { sistema: true }),
+      registro_id: t('Registro no sistema novo', { sistema: true }),
+      dados: { tipo: 'json', rotulo: 'Registro como estava no v84', obrigatorio: true, sistema: true, limite: 200_000 },
     },
   },
 

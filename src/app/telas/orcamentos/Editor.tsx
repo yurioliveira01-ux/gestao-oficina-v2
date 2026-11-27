@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { OriginalV84 } from '../../componentes/OriginalV84';
 import { dados, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
 import { CampoAuto } from '../../componentes/Formulario';
@@ -205,6 +206,7 @@ export function EditorOrcamento({ id }: { id: string }) {
         ))}
       </div>
       {aba === 'resumo' && <AbaResumo o={o} />}
+      {aba === 'resumo' && o.orcamento.id.startsWith('v84-') && <OriginalV84 registroId={o.orcamento.id} />}
       {aba === 'ambientes' && <AbaAmbientes o={o} />}
       {aba === 'despesas' && <AbaDespesas o={o} />}
       {aba === 'pagamento' && <AbaPagamento o={o} />}

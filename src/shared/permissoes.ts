@@ -99,6 +99,9 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
   // Pós-venda: administrador e vendas editam; almoxarifado vê.
   posvenda: { administrador: TUDO, vendas: TUDO, almoxarifado: VE },
 
+  // Originais do v84 (consulta depois da importação): só administradores, sem edição.
+  v84_originais: { administrador: VE, vendas: NADA, almoxarifado: NADA },
+
   // Configurações: só administradores editam. Vendas lê os padrões, taxas e feriados para orçar.
   configuracoes: { administrador: TUDO, vendas: VE, almoxarifado: NADA },
   taxas: { administrador: TUDO, vendas: VE, almoxarifado: NADA },
@@ -162,6 +165,7 @@ export const TELAS = [
   { id: 'usuarios', nome: 'Usuários', etapa: 1, perfis: ['administrador'] },
   { id: 'historico', nome: 'Histórico', etapa: 1, perfis: ['administrador'] },
   { id: 'lixeira', nome: 'Lixeira e backup', etapa: 1, perfis: ['administrador', 'vendas', 'almoxarifado'] },
+  { id: 'importar', nome: 'Importar do v84', etapa: 7, perfis: ['administrador'] },
 ] as const satisfies readonly { id: string; nome: string; etapa: number; perfis: readonly Perfil[] }[];
 
 export type IdTela = (typeof TELAS)[number]['id'];

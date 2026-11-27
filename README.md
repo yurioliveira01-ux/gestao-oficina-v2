@@ -9,13 +9,26 @@ Especificação completa: documento "Gestão da Oficina v2 — Especificação d
 
 | Etapa | Conteúdo | Situação |
 | --- | --- | --- |
-| 1. Fundação | Banco, login, perfis, histórico, tempo real, lixeira, fórmulas do v84, Usuários e Configurações | pronta para teste |
-| 2. Clientes e briefings | Cadastro com CEP, Kanban, briefings, anotações, anexos, detalhamentos | a fazer |
-| 3. Orçamentos | Ambientes, itens, 5 modos de precificação, pagamento composto, PDF, aprovação | a fazer |
-| 4. Produção e agenda | Cartões por etapa, ficha do projeto, agenda das equipes, despesas extras | a fazer |
-| 5. Estoque | Materiais, catálogo, entrada e saída rápida, "aguardando custo" | a fazer |
-| 6. Financeiro, pós-venda e painel | Fluxo de caixa, lucro real, relatórios de equipe, NPS, indicadores | a fazer |
-| 7. Migração e virada | Importação do backup do v84 e conferência dos totais | a fazer |
+| 1. Fundação | Banco, login, perfis, histórico, tempo real, lixeira, fórmulas do v84, Usuários e Configurações | publicada |
+| 2. Clientes e briefings | Cadastro com CEP, Kanban, briefings, anotações, anexos, detalhamentos | publicada |
+| 3. Orçamentos | Ambientes, itens, 5 modos de precificação, pagamento composto, PDF, aprovação | publicada |
+| 4. Produção e agenda | Cartões por etapa, ficha do projeto, agenda das equipes, despesas extras | publicada |
+| 5. Estoque | Saldo, estoque baixo, catálogo de MDF, CSV do MarcenPro, entrada e saída rápida, "aguardando custo" | publicada |
+| 6. Financeiro, pós-venda e painel | Fluxo de caixa, CSV, lucro real por projeto, simulador, relatórios de equipe, NPS, painel por perfil | publicada |
+| 7. Migração e virada | Tela "Importar do v84": conferência antes e depois, reimportação sem duplicar | publicada (falta a virada) |
+
+### Virada (importar o v84)
+
+1. No v84, "Baixar backup completo" (arquivo `backup-oficina.json`).
+2. No sistema novo, como administrador: menu **Importar do v84** → escolher o arquivo.
+3. Conferir o quadro "Conferência antes de gravar" (orçamentos recalculados, aprovados, estoque, caixa) e os avisos.
+4. **Importar agora**. No fim aparece a "Conferência depois de gravar", lida de volta do servidor.
+5. Pode importar de novo com um backup mais novo: nada é duplicado; o que mudou no v84 é atualizado,
+   menos o que alguém já editou no sistema novo (aí vale o que está aqui).
+6. Anexos (PDF, Promob, SketchUp) não estão no backup do v84: enviar de novo nos briefings e detalhamentos.
+
+Conferência com um backup real, fora do repositório (só imprime contagens):
+`BACKUP_V84=/caminho/backup-oficina.json npx vitest run tests/regras/backup-real.test.ts`
 
 ## Como funciona
 
@@ -40,13 +53,13 @@ Especificação completa: documento "Gestão da Oficina v2 — Especificação d
 ```
 migrations/            banco (D1): tabelas e dados iniciais (taxas, feriados, equipes do v84)
 src/shared/            definição das tabelas, permissões e formatos da API (servidor e app)
-src/worker/            servidor (Hono): login, gravação, consultas, tempo real, backup
+src/worker/            servidor (Hono): login, gravação, consultas, tempo real, backup, estoque, importação
 src/regras/            regras de negócio; nucleo/ = fórmulas do v84 traduzidas
 src/app/               app (React), instalável na tela inicial do celular
 referencia/v84/        código-fonte do v84, só para consulta e testes comparativos
 tests/regras/          comparação com o v84 (centavo por centavo)
 tests/servidor/        API, permissões, conflitos, lixeira e tempo real no simulador da Cloudflare
-tests/navegador/       roteiro no navegador (dois aparelhos, conflito, sem conexão, celular)
+tests/navegador/       roteiros no navegador por etapa (roteiro.cjs e etapa2…etapa7.cjs)
 ```
 
 ## Rodar no computador

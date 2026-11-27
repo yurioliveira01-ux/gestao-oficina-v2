@@ -21,7 +21,7 @@ export async function exportarBase(env: Env): Promise<{ gerado_em: string; texto
   const consultas = tabelas.map((tabela) => {
     const colunas = colunasDoBanco(tabela);
     // O histórico guarda fotos inteiras dos registros: pedaços menores (o D1 limita cada valor a 2 MB).
-    const porPedaco = tabela === 'historico' ? 150 : 400;
+    const porPedaco = tabela === 'historico' ? 150 : tabela === 'v84_originais' ? 40 : 400;
     return env.DB.prepare(
       `SELECT json_group_array(json(j)) AS parte FROM (
          SELECT json_object(${colunas.map((c) => `'${c}', ${c}`).join(', ')}) AS j, (ROW_NUMBER() OVER (ORDER BY rowid) - 1) / ${porPedaco} AS grupo
