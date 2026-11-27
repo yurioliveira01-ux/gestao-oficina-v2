@@ -90,6 +90,9 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
   },
   integrantes: { administrador: TUDO, vendas: VE, almoxarifado: VE },
 
+  // Custo mensal das equipes (relatórios de equipe): só administradores.
+  custos_mensais_equipe: { administrador: TUDO, vendas: NADA, almoxarifado: NADA },
+
   // Financeiro: só administradores.
   lancamentos: { administrador: TUDO, vendas: NADA, almoxarifado: NADA },
 

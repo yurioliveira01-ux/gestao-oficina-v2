@@ -27,7 +27,7 @@ const NOME_DESPESA: Record<string, string> = { 'hora-extra': 'Hora extra', alime
 const UNIDADE_DESPESA: Record<string, string> = { 'hora-extra': 'hora', alimentacao: 'unidade', 'compra-extra': 'unidade' };
 
 /** Tudo o que a produção precisa saber de cada projeto (orçamento, cliente, equipe, prazo). */
-function useProjetos() {
+export function useProjetos() {
   const producao = useTabela('producao');
   const clientes = useTabela('clientes');
   const equipes = useTabela('equipes');
@@ -45,7 +45,26 @@ function useProjetos() {
   });
   return { lista, carregada: producao.carregada, cal, hoje };
 }
-type Projeto = ReturnType<typeof useProjetos>['lista'][number];
+export type Projeto = ReturnType<typeof useProjetos>['lista'][number];
+
+/**
+ * Resumo financeiro do projeto (o mesmo do v84): venda aprovada, materiais (presumido ou ajuste manual),
+ * mão de obra (dias × diária da equipe), despesas do orçamento + extras, e lucro direto.
+ */
+export function calcularFinancas(projeto: Projeto, extrasDoProjeto: Registro[], nomeEquipe: (id: unknown) => string | undefined) {
+  const { p, o } = projeto;
+  if (!o) return undefined;
+  const reais = Object.fromEntries([['mdfFita', p.custo_real_mdf], ['ferragens', p.custo_real_ferragens]].filter(([, v]) => typeof v === 'number'));
+  return financasDoProjeto(
+    comDespesasExtras(
+      { ...o.calc.projeto, actualFinances: { ...o.calc.projeto.actualFinances, days: typeof p.dias_trabalhados === 'number' ? p.dias_trabalhados : undefined, groupedMaterialCosts: reais } },
+      extrasDoProjeto,
+      nomeEquipe,
+    ),
+    o.calc.resultado.error ? undefined : o.calc.resultado.sale,
+    typeof projeto.equipe?.custo_diario === 'number' ? (projeto.equipe.custo_diario as number) : undefined,
+  );
+}
 
 function SeletorEtapa({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   const pode = usePode('producao');
@@ -218,13 +237,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   const minhas = extras.lista.filter((x) => x.producao_id === p.id).sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')));
   const nomeEquipe = (id: unknown) => equipes.lista.find((e) => e.id === id)?.nome as string | undefined;
   const o: Orcamento | undefined = projeto.o;
-  const financas = o
-    ? financasDoProjeto(
-        comDespesasExtras({ ...o.calc.projeto, actualFinances: { ...o.calc.projeto.actualFinances, days: typeof p.dias_trabalhados === 'number' ? p.dias_trabalhados : undefined, groupedMaterialCosts: Object.fromEntries([['mdfFita', p.custo_real_mdf], ['ferragens', p.custo_real_ferragens]].filter(([, v]) => typeof v === 'number')) } }, minhas, nomeEquipe),
-        o.calc.resultado.error ? undefined : o.calc.resultado.sale,
-        typeof projeto.equipe?.custo_diario === 'number' ? (projeto.equipe.custo_diario as number) : undefined,
-      )
-    : undefined;
+  const financas = calcularFinancas(projeto, minhas, nomeEquipe);
   const briefingsDoProjeto = briefings.lista.filter((b) => o && b.orcamento_id === o.orcamento.id);
   const abas = [
     ['cronograma', 'Cronograma e status'],

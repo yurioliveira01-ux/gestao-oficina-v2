@@ -331,6 +331,16 @@ export const TABELAS = {
     },
   },
 
+  custos_mensais_equipe: {
+    rotulo: 'Custo mensal das equipes',
+    titulo: (x) => `Custo de ${texto(x.mes)}`,
+    campos: {
+      equipe_id: r('Equipe', 'equipes', { obrigatorio: true }),
+      mes: t('Mês (AAAA-MM)', { obrigatorio: true }),
+      valor: n('Custo regular (R$)', { obrigatorio: true, min: 0, valor: true }),
+    },
+  },
+
   lancamentos: {
     rotulo: 'Fluxo de caixa',
     titulo: (x) => texto(x.descricao) || 'Lançamento',

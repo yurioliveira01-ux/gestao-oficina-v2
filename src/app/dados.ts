@@ -271,10 +271,10 @@ class Dados {
 
 export const dados = new Dados();
 
-/** Lista de registros de uma tabela, sempre atualizada. */
-export function useTabela(nome: NomeTabela) {
+/** Lista de registros de uma tabela, sempre atualizada. `ativa = false`: não busca (perfil sem acesso). */
+export function useTabela(nome: NomeTabela, ativa = true) {
   const t = useSyncExternalStore(dados.assinar, () => dados.instantaneo(nome));
-  if (!t.carregada && !t.carregando && !t.erro) queueMicrotask(() => void dados.carregar(nome));
+  if (ativa && !t.carregada && !t.carregando && !t.erro) queueMicrotask(() => void dados.carregar(nome));
   return t;
 }
 

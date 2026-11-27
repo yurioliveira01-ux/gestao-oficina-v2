@@ -19,6 +19,8 @@
   --aviso-claro: #fff4d6;
   --sombra: 0 1px 2px rgb(31 27 22 / 6%), 0 4px 16px rgb(31 27 22 / 5%);
   --raio: 10px;
+  --serie-1: #257de0;
+  --serie-2: #f47230;
   --topo: 56px;
   --barra: 64px;
   color-scheme: light;
@@ -32,6 +34,8 @@
   :root:not([data-theme='light']) {
     --fundo: #171411;
     --superficie: #221e1a;
+    --serie-1: #338ced;
+    --serie-2: #e76624;
     --superficie-2: #1c1916;
     --texto: #f0ebe4;
     --texto-suave: #b3a89c;
@@ -53,6 +57,8 @@
 :root[data-theme='dark'] {
   --fundo: #171411;
   --superficie: #221e1a;
+    --serie-1: #338ced;
+    --serie-2: #e76624;
   --superficie-2: #1c1916;
   --texto: #f0ebe4;
   --texto-suave: #b3a89c;
@@ -405,4 +411,43 @@ button.grande { justify-content: center; text-align: center; }
 @media (max-width: 720px) {
   .tabela-estoque .col-min, .tabela-estoque .acoes-linha, .tabela-estoque .col-custo { display: none; }
   .tabela-estoque td.valor { white-space: nowrap; text-align: right; }
+}
+
+/* ------------------------------------------------------------ gráficos e relatórios (etapa 6) */
+.grafico-tabela { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.grafico-tabela th, .grafico-tabela td { padding: 8px 10px; border-bottom: 1px solid var(--borda); text-align: left; vertical-align: middle; }
+.grafico-tabela thead th { font-size: 0.78rem; color: var(--texto-suave); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
+.grafico-tabela tbody th { font-weight: 500; white-space: nowrap; }
+.grafico-tabela tbody tr:last-child th, .grafico-tabela tbody tr:last-child td { border-bottom: none; }
+.medida { display: flex; align-items: center; gap: 8px; min-width: 170px; }
+.trilho { flex: 1 1 auto; height: 10px; background: var(--superficie-2); border-radius: 0 4px 4px 0; overflow: hidden; min-width: 60px; }
+.barra { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.barra.serie-1, .amostra.serie-1 { background: var(--serie-1); }
+.barra.serie-2, .amostra.serie-2 { background: var(--serie-2); }
+.valor-grafico { flex: none; min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; color: var(--texto); }
+.amostra { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.nota-relatorio { margin-top: 10px; }
+.positivo { color: var(--ok); }
+.negativo { color: var(--erro); }
+.linha-titulo-filtro { display: flex; gap: 12px; align-items: end; justify-content: space-between; flex-wrap: wrap; }
+.linha-titulo-filtro .campo { min-width: 160px; }
+@media (max-width: 720px) {
+  .medida { min-width: 140px; }
+  .valor-grafico { min-width: 70px; }
+}
+.numero.numero-alerta strong { color: var(--aviso); }
+.grafico-tabela + .grafico-tabela, .rolagem + .rolagem { margin-top: 12px; }
+.cartao h3 { margin-top: 18px; }
+tfoot th { text-align: right; padding: 8px; border-top: 2px solid var(--borda); }
+tfoot th:first-child { text-align: left; }
+@media (max-width: 720px) {
+  .tabela-lancamentos thead { display: none; }
+  .tabela-lancamentos tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--borda); }
+  .tabela-lancamentos tbody td { border: none; padding: 0; }
+  .tabela-lancamentos .c-desc { grid-area: 1 / 1; }
+  .tabela-lancamentos .c-valor { grid-area: 1 / 2; white-space: nowrap; }
+  .tabela-lancamentos .c-venc { grid-area: 2 / 1; font-size: 0.85rem; color: var(--texto-suave); }
+  .tabela-lancamentos .c-sit { grid-area: 2 / 2; font-size: 0.85rem; color: var(--texto-suave); text-align: right; }
+  .tabela-lancamentos .c-acoes { grid-area: 3 / 1 / 4 / 3; text-align: left; }
+  .tabela-lancamentos .c-acoes:empty { display: none; }
 }

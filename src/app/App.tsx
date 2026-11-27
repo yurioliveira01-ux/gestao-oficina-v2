@@ -21,6 +21,9 @@ import { Agenda } from './telas/Agenda';
 import { Estoque } from './telas/estoque/Estoque';
 import { EntradaSaida } from './telas/estoque/EntradaSaida';
 import { AguardandoCusto } from './telas/estoque/AguardandoCusto';
+import { Financeiro } from './telas/financeiro/Financeiro';
+import { PosVenda } from './telas/PosVenda';
+import { RelatoriosEquipe } from './telas/RelatoriosEquipe';
 import { PRONTAS } from './prontas';
 
 type Sessao =
@@ -263,6 +266,12 @@ function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual;
       return <EntradaSaida />;
     case 'aguardando-custo':
       return <AguardandoCusto />;
+    case 'financeiro':
+      return <Financeiro />;
+    case 'posvenda':
+      return <PosVenda />;
+    case 'relatorios-equipe':
+      return <RelatoriosEquipe />;
     default:
       return <EmBreve id={id} />;
   }

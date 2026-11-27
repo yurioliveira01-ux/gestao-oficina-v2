@@ -110,6 +110,8 @@ export function erroDoBanco(e: unknown): ErroApi | null {
   const texto = e instanceof Error ? e.message : String(e);
   if (texto.includes('UNIQUE constraint failed: usuarios.email'))
     return new ErroApi(409, 'duplicado', 'Já existe um usuário com este e-mail (veja também a Lixeira).');
+  if (texto.includes('UNIQUE constraint failed: custos_mensais_equipe'))
+    return new ErroApi(409, 'duplicado', 'Já existe um custo desta equipe para este mês.');
   if (texto.includes('UNIQUE constraint failed: equipes.nome'))
     return new ErroApi(409, 'duplicado', 'Já existe uma equipe com este nome.');
   if (texto.includes('UNIQUE constraint failed') && texto.includes('.id'))
