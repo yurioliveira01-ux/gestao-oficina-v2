@@ -72,7 +72,7 @@ describe('precificação (model.mjs)', () => {
       const venda = s.chance(0.1) ? 0 : s.valor(70000);
       expect(modelo.quoteRooms(copia(p)), `caso ${i}`).toEqual(v84Modelo.quoteRooms(copia(p)));
       expect(modelo.quoteRooms(copia(p), venda), `caso ${i}`).toEqual(v84Modelo.quoteRooms(copia(p), venda));
-      const q = v84Modelo.quote(copia(p), TABELA_SANTANDER);
+      const q: any = v84Modelo.quote(copia(p), TABELA_SANTANDER);
       if (q.roomPricing) expect(modelo.quoteRooms(copia(p), venda, copia(q.roomPricing))).toEqual(v84Modelo.quoteRooms(copia(p), venda, copia(q.roomPricing)));
     }
   });
