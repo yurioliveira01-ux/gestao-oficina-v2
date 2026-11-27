@@ -36,7 +36,7 @@ describe('orçamento: banco ↔ v84', () => {
       const p = projeto(s, i);
       // Os ambientes ficam declarados no orçamento (é assim que o sistema novo trabalha).
       p.rooms = (v84Modelo.quoteRooms(structuredClone(p)) as any[]).filter((r) => r.key !== '').map((r) => r.name);
-      const original = v84Modelo.quote(structuredClone(p), TABELA);
+      const original: any = v84Modelo.quote(structuredClone(p), TABELA);
       const linhas = paraLinhas(p);
       const novo = quote(paraProjetoV84(linhas), TABELA);
       expect(numeros(novo), `caso ${i}`).toEqual(numeros(original));
