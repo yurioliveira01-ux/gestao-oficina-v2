@@ -1,0 +1,20 @@
+name: Verificar
+on:
+  push:
+  pull_request:
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tipos
+        run: npm run verificar
+      - name: Testes (fórmulas do v84 e servidor)
+        run: npm test
+      - name: Build
+        run: npm run build

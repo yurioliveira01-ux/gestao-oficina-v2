@@ -10,7 +10,10 @@
     "teste:regras": "vitest run --project regras",
     "teste:servidor": "vitest run --project servidor",
     "banco:local": "wrangler d1 migrations apply oficina --local",
-    "publicar": "vite build && wrangler d1 migrations apply oficina --remote && wrangler deploy"
+    "publicar": "vite build && wrangler d1 migrations apply oficina --remote && wrangler deploy",
+    "test": "vitest run",
+    "dados:teste": "bash scripts/dados-de-teste.sh",
+    "icones": "node scripts/gerar-icones.cjs"
   },
   "dependencies": {
     "hono": "^4.13.23",

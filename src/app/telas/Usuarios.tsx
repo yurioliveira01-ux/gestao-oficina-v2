@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import type { UsuarioAtual } from '../../shared/api';
+import { NOME_PERFIL, PERFIS, type Perfil } from '../../shared/opcoes';
+import type { Registro } from '../../shared/tabelas';
+import { dados, useConexao, useTabela } from '../dados';
+import { BarraSalvar, CampoEditavel, mensagemDeErro, useEdicao } from '../componentes/Formulario';
+import { quando, relativo } from '../formato';
+
+function NovoUsuario() {
+  const conexao = useConexao();
+  const [email, setEmail] = useState('');
+  const [nome, setNome] = useState('');
+  const [perfil, setPerfil] = useState<Perfil>('vendas');
+  const [erro, setErro] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  return (
+    <form
+      className="cartao"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setEnviando(true);
+        setErro(null);
+        try {
+          const u = await dados.criar('usuarios', { email, nome, perfil, ativo: true });
+          setOk(`${u.nome} cadastrado. Já pode entrar com ${u.email}.`);
+          setEmail('');
+          setNome('');
+        } catch (err) {
+          setErro(mensagemDeErro(err));
+        }
+        setEnviando(false);
+      }}
+    >
+      <h2>Novo usuário</h2>
+      <div className="grade-campos">
+        <label className="campo">
+          <span className="campo-rotulo">E-mail *</span>
+          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Nome *</span>
+          <input required value={nome} onChange={(e) => setNome(e.target.value)} />
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Perfil *</span>
+          <select value={perfil} onChange={(e) => setPerfil(e.target.value as Perfil)}>
+            {PERFIS.map((p) => (
+              <option key={p} value={p}>
+                {NOME_PERFIL[p]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {erro && <p className="erro" role="alert">{erro}</p>}
+      {ok && <p className="sucesso" role="status">{ok}</p>}
+      <div className="acoes">
+        <button className="primario" disabled={enviando || conexao !== 'conectado'}>
+          Cadastrar
+        </button>
+      </div>
+      <p className="fino">A pessoa entra com este e-mail: recebe um código na hora ou usa a conta Google.</p>
+    </form>
+  );
+}
+
+function EditarUsuario({ registro, eu, aoFechar }: { registro: Registro; eu: UsuarioAtual; aoFechar: () => void }) {
+  const edicao = useEdicao('usuarios', registro);
+  const [erro, setErro] = useState<string | null>(null);
+  const campo = (nome: string) => <CampoEditavel tabela="usuarios" nome={nome} valor={edicao.valor(nome)} aoMudar={(v) => edicao.mudar(nome, v)} />;
+  return (
+    <div className="cartao editor">
+      <div className="editor-topo">
+        <h2>{registro.nome as string}</h2>
+        <button className="link" onClick={aoFechar}>
+          Fechar
+        </button>
+      </div>
+      <p className="fino">
+        {registro.email as string} · último acesso: {registro.ultimo_acesso ? quando(registro.ultimo_acesso) : 'nunca entrou'}
+      </p>
+      <div className="grade-campos">
+        {campo('nome')}
+        {campo('perfil')}
+        {campo('ativo')}
+      </div>
+      <BarraSalvar edicao={edicao} />
+      {erro && <p className="erro">{erro}</p>}
+      {registro.id !== eu.id && (
+        <button
+          className="perigo"
+          onClick={async () => {
+            if (!confirm(`Mandar ${registro.nome} para a lixeira? O acesso é cortado na hora.`)) return;
+            try {
+              await dados.excluir('usuarios', registro);
+              aoFechar();
+            } catch (e) {
+              setErro(mensagemDeErro(e));
+            }
+          }}
+        >
+          Mandar para a lixeira
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Usuarios({ usuario }: { usuario: UsuarioAtual }) {
+  const usuarios = useTabela('usuarios');
+  const [aberto, setAberto] = useState<string | null>(null);
+  const lista = [...usuarios.lista].sort((a, b) => Number(b.ativo) - Number(a.ativo) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const selecionado = lista.find((u) => u.id === aberto);
+  return (
+    <section className="pagina">
+      <h1>Usuários</h1>
+      <p className="lead">Só e-mails cadastrados aqui entram no sistema. Desativar corta o acesso na hora.</p>
+      {usuarios.erro && <p className="erro">{usuarios.erro}</p>}
+      <div className="cartao sem-margem">
+        <table className="tabela">
+          <thead>
+            <tr>
+              <th>Nome</th>
+              <th className="so-largo">E-mail</th>
+              <th>Perfil</th>
+              <th>Situação</th>
+              <th className="so-largo">Último acesso</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((u) => (
+              <tr key={u.id} className={u.id === aberto ? 'selecionada' : ''} onClick={() => setAberto(u.id)} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && setAberto(u.id)}>
+                <td>
+                  <strong>{u.nome as string}</strong>
+                  {u.id === usuario.id && <span className="selo">você</span>}
+                </td>
+                <td className="so-largo">{u.email as string}</td>
+                <td>{NOME_PERFIL[u.perfil as Perfil]}</td>
+                <td>{u.ativo ? <span className="situacao ok">Ativo</span> : <span className="situacao desligado">Desativado</span>}</td>
+                <td className="so-largo">{relativo(u.ultimo_acesso)}</td>
+              </tr>
+            ))}
+            {usuarios.carregada && !lista.length && (
+              <tr>
+                <td colSpan={5}>Nenhum usuário.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      {selecionado && <EditarUsuario key={selecionado.id} registro={selecionado} eu={usuario} aoFechar={() => setAberto(null)} />}
+      <NovoUsuario />
+    </section>
+  );
+}

@@ -1,0 +1,339 @@
+// Edição de registros: campos, botão Salvar com "Salvo", e a tela de conflito.
+
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { TABELAS, type Campo, type NomeTabela, type Registro } from '../../shared/tabelas';
+import type { RespostaConflito } from '../../shared/api';
+import { dados, useConexao } from '../dados';
+import { ErroDaApi } from '../api';
+import { quando, valorLegivel } from '../formato';
+import { Icone } from './Icone';
+
+export const iguais = (a: unknown, b: unknown) => {
+  const va = a === '' || a === undefined ? null : a;
+  const vb = b === '' || b === undefined ? null : b;
+  return va === vb || (typeof va === 'object' && JSON.stringify(va) === JSON.stringify(vb));
+};
+
+export function mensagemDeErro(e: unknown) {
+  return e instanceof Error ? e.message : 'Não foi possível salvar.';
+}
+
+/** Rascunho de edição de um registro, com conflito e estado de gravação. */
+export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
+  const [rascunho, setRascunho] = useState<Record<string, unknown>>({});
+  const [base, setBase] = useState<Registro | undefined>(registro);
+  const [estado, setEstado] = useState<'parado' | 'salvando' | 'salvo'>('parado');
+  const [erro, setErro] = useState<string | null>(null);
+  const [conflito, setConflito] = useState<RespostaConflito | null>(null);
+
+  const alterados = base ? Object.keys(rascunho).filter((c) => !iguais(rascunho[c], base[c])) : [];
+  // Sem nada digitado, a tela acompanha o registro atualizado pelo tempo real.
+  useEffect(() => {
+    if (!alterados.length && registro && registro !== base) setBase(registro);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registro, alterados.length]);
+  useEffect(() => {
+    if (estado !== 'salvo') return;
+    const t = setTimeout(() => setEstado('parado'), 2500);
+    return () => clearTimeout(t);
+  }, [estado]);
+
+  const valor = (campo: string) => (campo in rascunho ? rascunho[campo] : base?.[campo]);
+  const mudar = (campo: string, v: unknown) => {
+    setRascunho((r) => ({ ...r, [campo]: v }));
+    setErro(null);
+    if (estado === 'salvo') setEstado('parado');
+  };
+  const mudancas = () => Object.fromEntries(alterados.map((c) => [c, rascunho[c] === '' ? null : rascunho[c]]));
+
+  async function gravar(sobre: Registro, valores: Record<string, unknown>) {
+    setEstado('salvando');
+    setErro(null);
+    try {
+      const novo = await dados.alterar(tabela, sobre, valores);
+      setRascunho({});
+      setBase(novo);
+      setEstado('salvo');
+    } catch (e) {
+      setEstado('parado');
+      if (e instanceof ErroDaApi && e.conflito) setConflito(e.conflito);
+      else setErro(mensagemDeErro(e));
+    }
+  }
+
+  return {
+    tabela,
+    base,
+    valor,
+    mudar,
+    alterados,
+    estado,
+    erro,
+    conflito,
+    /** Outra pessoa salvou enquanto este rascunho estava aberto. */
+    outraPessoaAlterou: Boolean(base && registro && registro.versao > base.versao && alterados.length),
+    salvar: () => base && alterados.length && gravar(base, mudancas()),
+    descartar: () => {
+      setRascunho({});
+      setBase(registro);
+      setErro(null);
+    },
+    /** Resultado da tela de conflito: grava os valores escolhidos sobre a versão atual. */
+    async resolver(valores: Record<string, unknown> | null) {
+      const atual = conflito?.atual ?? undefined;
+      setConflito(null);
+      if (!atual || atual.excluido_em) {
+        setRascunho({});
+        setBase(atual);
+        return;
+      }
+      const restantes = valores ? Object.fromEntries(Object.entries(valores).filter(([c, v]) => !iguais(v, atual[c]))) : {};
+      if (!Object.keys(restantes).length) {
+        setRascunho({});
+        setBase(atual);
+        dados.aplicarRegistro(tabela, atual.id, atual, atual.versao);
+        return;
+      }
+      await gravar(atual, restantes);
+    },
+  };
+}
+
+export type Edicao = ReturnType<typeof useEdicao>;
+
+/** Campo de formulário montado a partir da definição da tabela. */
+export function CampoEditavel({
+  tabela,
+  nome,
+  valor,
+  aoMudar,
+  desativado,
+  rotulo,
+  ajuda,
+  multilinha,
+}: {
+  tabela: NomeTabela;
+  nome: string;
+  valor: unknown;
+  aoMudar: (v: unknown) => void;
+  desativado?: boolean;
+  rotulo?: string;
+  ajuda?: ReactNode;
+  multilinha?: boolean;
+}) {
+  const campo: Campo | undefined = (TABELAS[tabela].campos as Record<string, Campo>)[nome];
+  if (!campo) return null;
+  const id = `${tabela}-${nome}`;
+  const texto = rotulo ?? campo.rotulo;
+  let controle: ReactNode;
+  if (campo.tipo === 'booleano') {
+    return (
+      <label className="campo campo-marcar" htmlFor={id}>
+        <input id={id} type="checkbox" checked={Boolean(valor)} disabled={desativado} onChange={(e) => aoMudar(e.target.checked)} />
+        <span>{texto}</span>
+      </label>
+    );
+  }
+  if (campo.opcoes) {
+    controle = (
+      <select id={id} value={valor === null || valor === undefined ? '' : String(valor)} disabled={desativado} onChange={(e) => aoMudar(campo.tipo === 'inteiro' ? Number(e.target.value) : e.target.value)}>
+        {!campo.obrigatorio && <option value="">—</option>}
+        {campo.opcoes.map((o) => (
+          <option key={String(o)} value={String(o)}>
+            {String(o)}
+          </option>
+        ))}
+      </select>
+    );
+  } else if (campo.tipo === 'inteiro' || campo.tipo === 'decimal') {
+    controle = (
+      <input
+        id={id}
+        type="number"
+        inputMode="decimal"
+        step={campo.tipo === 'inteiro' ? 1 : 'any'}
+        min={campo.min}
+        max={campo.max}
+        value={valor === null || valor === undefined ? '' : String(valor)}
+        disabled={desativado}
+        onChange={(e) => aoMudar(e.target.value === '' ? null : Number(e.target.value))}
+      />
+    );
+  } else if (campo.tipo === 'data') {
+    controle = <input id={id} type="date" value={(valor as string) ?? ''} disabled={desativado} onChange={(e) => aoMudar(e.target.value || null)} />;
+  } else if (multilinha) {
+    controle = <textarea id={id} rows={3} value={(valor as string) ?? ''} disabled={desativado} onChange={(e) => aoMudar(e.target.value)} />;
+  } else {
+    controle = (
+      <input
+        id={id}
+        type={nome === 'email' ? 'email' : 'text'}
+        autoComplete="off"
+        value={(valor as string) ?? ''}
+        disabled={desativado}
+        onChange={(e) => aoMudar(e.target.value)}
+      />
+    );
+  }
+  return (
+    <label className="campo" htmlFor={id}>
+      <span className="campo-rotulo">
+        {texto}
+        {campo.obrigatorio && <span className="obrigatorio"> *</span>}
+      </span>
+      {controle}
+      {ajuda && <span className="campo-ajuda">{ajuda}</span>}
+    </label>
+  );
+}
+
+/** Barra com Salvar/Descartar, o aviso "Salvo" e erros. O Salvar fica desativado sem conexão. */
+export function BarraSalvar({ edicao, rotulo = 'Salvar' }: { edicao: Edicao; rotulo?: string }) {
+  const conexao = useConexao();
+  const semConexao = conexao !== 'conectado';
+  return (
+    <div className="barra-salvar">
+      {edicao.outraPessoaAlterou && (
+        <p className="aviso-colega">
+          <Icone nome="aviso" tamanho={16} /> Outra pessoa salvou este registro enquanto você editava. Ao salvar, você escolhe o que fica.
+        </p>
+      )}
+      {edicao.erro && <p className="erro" role="alert">{edicao.erro}</p>}
+      <div className="acoes">
+        {edicao.estado === 'salvo' && <span className="salvo" role="status">Salvo</span>}
+        {edicao.alterados.length > 0 && (
+          <button type="button" className="secundario" onClick={edicao.descartar}>
+            Descartar
+          </button>
+        )}
+        <button
+          type="button"
+          className="primario"
+          disabled={!edicao.alterados.length || edicao.estado === 'salvando' || semConexao}
+          title={semConexao ? 'Sem conexão: aguarde o sinal voltar para salvar.' : undefined}
+          onClick={() => void edicao.salvar()}
+        >
+          {edicao.estado === 'salvando' ? 'Salvando…' : rotulo}
+        </button>
+      </div>
+      {edicao.conflito && (
+        <TelaConflito
+          tabela={edicao.tabela}
+          conflito={edicao.conflito}
+          meus={Object.fromEntries(edicao.alterados.map((c) => [c, edicao.valor(c)]))}
+          aoResolver={(v) => void edicao.resolver(v)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Mesmo registro, ao mesmo tempo: mostra campo a campo o que mudou e deixa escolher. */
+export function TelaConflito({
+  tabela,
+  conflito,
+  meus,
+  aoResolver,
+}: {
+  tabela: NomeTabela;
+  conflito: RespostaConflito;
+  meus: Record<string, unknown>;
+  aoResolver: (valores: Record<string, unknown> | null) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+  }, []);
+  const campos = TABELAS[tabela].campos as Record<string, Campo>;
+  const doColega = new Map(conflito.alterados.map((a) => [a.campo, a]));
+  const emDisputa = Object.keys(meus).filter((c) => doColega.has(c));
+  const soMeus = Object.keys(meus).filter((c) => !doColega.has(c));
+  const soDoColega = conflito.alterados.filter((a) => !(a.campo in meus));
+  const [escolha, setEscolha] = useState<Record<string, 'minha' | 'colega'>>(Object.fromEntries(emDisputa.map((c) => [c, 'minha'])));
+  const naLixeira = Boolean(conflito.atual?.excluido_em);
+  const rotulo = (c: string) => campos[c]?.rotulo ?? c;
+
+  const combinar = () =>
+    aoResolver({
+      ...Object.fromEntries(soMeus.map((c) => [c, meus[c]])),
+      ...Object.fromEntries(emDisputa.filter((c) => escolha[c] === 'minha').map((c) => [c, meus[c]])),
+    });
+
+  return (
+    <dialog ref={ref} className="conflito" onCancel={(e) => e.preventDefault()} aria-labelledby="titulo-conflito">
+      <h2 id="titulo-conflito">{naLixeira ? 'Este registro foi para a lixeira' : 'Outra pessoa alterou este registro'}</h2>
+      <p>{conflito.mensagem}</p>
+      {!naLixeira && (
+        <>
+          {emDisputa.length > 0 && (
+            <table className="tabela-conflito">
+              <thead>
+                <tr>
+                  <th>Campo</th>
+                  <th>Sua versão</th>
+                  <th>Versão do colega</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emDisputa.map((c) => {
+                  const a = doColega.get(c)!;
+                  return (
+                    <tr key={c}>
+                      <th scope="row">{rotulo(c)}</th>
+                      <td>
+                        <label>
+                          <input type="radio" name={`c-${c}`} checked={escolha[c] === 'minha'} onChange={() => setEscolha({ ...escolha, [c]: 'minha' })} />{' '}
+                          {valorLegivel(meus[c])}
+                        </label>
+                      </td>
+                      <td>
+                        <label>
+                          <input type="radio" name={`c-${c}`} checked={escolha[c] === 'colega'} onChange={() => setEscolha({ ...escolha, [c]: 'colega' })} />{' '}
+                          {valorLegivel(a.valor)}
+                        </label>
+                        <span className="quem">
+                          {a.por}, {quando(a.em)}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+          {soMeus.length > 0 && (
+            <p className="fino">
+              Só você mudou: {soMeus.map(rotulo).join(', ')}. Ao combinar, essas mudanças são mantidas.
+            </p>
+          )}
+          {soDoColega.length > 0 && (
+            <p className="fino">
+              Só o colega mudou:{' '}
+              {soDoColega.map((a) => `${rotulo(a.campo)} → ${valorLegivel(a.valor)} (${a.por}, ${quando(a.em)})`).join('; ')}. Essas mudanças ficam.
+            </p>
+          )}
+        </>
+      )}
+      <div className="acoes">
+        {naLixeira ? (
+          <button type="button" className="primario" onClick={() => aoResolver(null)}>
+            Entendi
+          </button>
+        ) : (
+          <>
+            <button type="button" className="secundario" onClick={() => aoResolver(null)}>
+              Manter a do colega
+            </button>
+            <button type="button" className="secundario" onClick={() => aoResolver(meus)}>
+              Manter a minha
+            </button>
+            <button type="button" className="primario" onClick={combinar}>
+              Combinar as duas
+            </button>
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}

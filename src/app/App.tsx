@@ -1,0 +1,236 @@
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import type { RespostaEu, UsuarioAtual } from '../shared/api';
+import { NOME_PERFIL } from '../shared/opcoes';
+import { TELAS, telaInicial, telasDoPerfil, type IdTela } from '../shared/permissoes';
+import { api, ehLocal, entrarComoDev, ErroDaApi, sair } from './api';
+import { dados, useConexao, useSessaoEncerrada } from './dados';
+import { Icone } from './componentes/Icone';
+import { Painel } from './telas/Painel';
+import { Usuarios } from './telas/Usuarios';
+import { Configuracoes } from './telas/Configuracoes';
+import { Historico } from './telas/Historico';
+import { Lixeira } from './telas/Lixeira';
+import { EmBreve } from './telas/EmBreve';
+
+type Sessao =
+  | { estado: 'carregando' }
+  | { estado: 'entrar' }
+  | { estado: 'sem_acesso'; email?: string; mensagem: string }
+  | { estado: 'erro'; mensagem: string }
+  | { estado: 'pronto'; usuario: UsuarioAtual; modo: RespostaEu['modo'] };
+
+// ------------------------------------------------------------ rotas (#/tela)
+
+const lerRota = () => location.hash.replace(/^#\/?/, '').split('?')[0] || '';
+const assinarRota = (f: () => void) => {
+  window.addEventListener('hashchange', f);
+  return () => window.removeEventListener('hashchange', f);
+};
+export const irPara = (tela: IdTela, consulta = '') => {
+  location.hash = `/${tela}${consulta ? '?' + consulta : ''}`;
+};
+export const consultaDaRota = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+
+export function App() {
+  const [sessao, setSessao] = useState<Sessao>({ estado: 'carregando' });
+
+  useEffect(() => {
+    api<RespostaEu>('GET', '/api/eu')
+      .then((r) => {
+        setSessao({ estado: 'pronto', usuario: r.usuario, modo: r.modo });
+        dados.iniciar();
+      })
+      .catch((e) => {
+        if (e instanceof ErroDaApi && e.status === 401 && ehLocal()) setSessao({ estado: 'entrar' });
+        else if (e instanceof ErroDaApi && (e.status === 403 || e.status === 401))
+          setSessao({ estado: 'sem_acesso', email: e.corpo.email as string | undefined, mensagem: e.message });
+        else setSessao({ estado: 'erro', mensagem: e instanceof Error ? e.message : 'Erro ao abrir o sistema.' });
+      });
+  }, []);
+
+  if (sessao.estado === 'carregando') return <TelaCentral titulo="Abrindo…" />;
+  if (sessao.estado === 'entrar') return <EntrarDesenvolvimento />;
+  if (sessao.estado === 'sem_acesso')
+    return (
+      <TelaCentral titulo="Sem acesso">
+        <p>{sessao.mensagem}</p>
+        {sessao.email && <p className="fino">E-mail usado: {sessao.email}</p>}
+        <button className="secundario" onClick={sair}>
+          Entrar com outro e-mail
+        </button>
+      </TelaCentral>
+    );
+  if (sessao.estado === 'erro')
+    return (
+      <TelaCentral titulo="Não foi possível abrir">
+        <p>{sessao.mensagem}</p>
+        <button className="primario" onClick={() => location.reload()}>
+          Tentar de novo
+        </button>
+      </TelaCentral>
+    );
+  return <Estrutura usuario={sessao.usuario} modo={sessao.modo} />;
+}
+
+function TelaCentral({ titulo, children }: { titulo: string; children?: ReactNode }) {
+  return (
+    <main className="tela-central">
+      <div className="cartao">
+        <div className="marca marca-grande">
+          <span className="marca-simbolo" aria-hidden="true" />
+          <span>Oficina · Gestão</span>
+        </div>
+        <h1>{titulo}</h1>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+/** Só no computador de desenvolvimento: escolher com qual e-mail entrar. */
+function EntrarDesenvolvimento() {
+  const [email, setEmail] = useState('');
+  const entrar = (e: string) => {
+    entrarComoDev(e);
+    location.reload();
+  };
+  return (
+    <TelaCentral titulo="Entrar (modo de desenvolvimento)">
+      <p className="fino">Na versão publicada, o login é feito pelo Cloudflare Access com código por e-mail ou conta Google.</p>
+      <form
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          if (email.includes('@')) entrar(email);
+        }}
+      >
+        <label className="campo">
+          <span className="campo-rotulo">E-mail</span>
+          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nome@empresa.com.br" autoFocus />
+        </label>
+        <button className="primario largo">Entrar</button>
+      </form>
+    </TelaCentral>
+  );
+}
+
+function AvisoConexao() {
+  const conexao = useConexao();
+  const encerrada = useSessaoEncerrada();
+  if (encerrada)
+    return (
+      <div className="faixa faixa-erro" role="alert">
+        {encerrada}{' '}
+        <button className="link" onClick={() => location.reload()}>
+          Recarregar
+        </button>
+      </div>
+    );
+  if (conexao === 'conectado' || conexao === 'conectando') return null;
+  return (
+    <div className={`faixa ${conexao === 'sem_conexao' ? 'faixa-erro' : 'faixa-aviso'}`} role="status">
+      {conexao === 'sem_conexao'
+        ? 'Sem conexão. O que você digitou continua na tela; salvar volta a funcionar quando o sinal voltar.'
+        : 'Reconectando…'}
+    </div>
+  );
+}
+
+const PRINCIPAIS_CELULAR: Partial<Record<UsuarioAtual['perfil'], IdTela[]>> = {
+  administrador: ['painel', 'orcamentos', 'producao', 'financeiro'],
+  vendas: ['painel', 'clientes', 'orcamentos', 'agenda'],
+  almoxarifado: ['entrada-saida', 'estoque', 'producao', 'clientes'],
+};
+
+function Estrutura({ usuario, modo }: { usuario: UsuarioAtual; modo: RespostaEu['modo'] }) {
+  const rota = useSyncExternalStore(assinarRota, lerRota);
+  const [menuAberto, setMenuAberto] = useState(false);
+  const telas = telasDoPerfil(usuario.perfil);
+  const atual = (telas.find((t) => t.id === rota)?.id ?? telaInicial(usuario.perfil)) as IdTela;
+  const tela = TELAS.find((t) => t.id === atual)!;
+  useEffect(() => {
+    document.title = `${tela.nome} · Oficina`;
+    setMenuAberto(false);
+  }, [tela.nome]);
+
+  const principais = (PRINCIPAIS_CELULAR[usuario.perfil] ?? []).filter((id) => telas.some((t) => t.id === id));
+
+  return (
+    <div className="estrutura">
+      <AvisoConexao />
+      <header className="topo">
+        <button className="so-celular icone-botao" aria-label="Abrir menu" onClick={() => setMenuAberto(true)}>
+          <Icone nome="menu" />
+        </button>
+        <div className="marca">
+          <span className="marca-simbolo" aria-hidden="true" />
+          <span>Oficina · Gestão</span>
+          {modo !== 'producao' && <span className="selo">teste</span>}
+        </div>
+        <div className="quem-sou">
+          <span className="nome">{usuario.nome}</span>
+          <span className="perfil">{NOME_PERFIL[usuario.perfil]}</span>
+        </div>
+        <button className="icone-botao" aria-label="Sair" title="Sair" onClick={sair}>
+          <Icone nome="sair" />
+        </button>
+      </header>
+      <div className="corpo">
+        <nav className={`menu ${menuAberto ? 'aberto' : ''}`} aria-label="Telas">
+          <div className="menu-topo so-celular">
+            <span>Menu</span>
+            <button className="icone-botao" aria-label="Fechar menu" onClick={() => setMenuAberto(false)}>
+              <Icone nome="fechar" />
+            </button>
+          </div>
+          <ul>
+            {telas.map((t) => (
+              <li key={t.id}>
+                <a href={`#/${t.id}`} aria-current={t.id === atual ? 'page' : undefined} onClick={() => setMenuAberto(false)}>
+                  <Icone nome={t.id} />
+                  <span>{t.nome}</span>
+                  {t.etapa > 1 && <span className="etapa-selo" title={`Chega na etapa ${t.etapa}`}>{t.etapa}</span>}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        {menuAberto && <div className="sombra so-celular" onClick={() => setMenuAberto(false)} />}
+        <main className="conteudo" id="conteudo">
+          <Tela id={atual} usuario={usuario} />
+        </main>
+      </div>
+      <nav className="barra-inferior so-celular" aria-label="Atalhos">
+        {principais.map((id) => {
+          const t = TELAS.find((x) => x.id === id)!;
+          return (
+            <a key={id} href={`#/${id}`} aria-current={id === atual ? 'page' : undefined}>
+              <Icone nome={id} />
+              <span>{t.nome.split(' ')[0]}</span>
+            </a>
+          );
+        })}
+        <button onClick={() => setMenuAberto(true)}>
+          <Icone nome="menu" />
+          <span>Mais</span>
+        </button>
+      </nav>
+    </div>
+  );
+}
+
+function Tela({ id, usuario }: { id: IdTela; usuario: UsuarioAtual }) {
+  switch (id) {
+    case 'painel':
+      return <Painel usuario={usuario} />;
+    case 'usuarios':
+      return <Usuarios usuario={usuario} />;
+    case 'configuracoes':
+      return <Configuracoes />;
+    case 'historico':
+      return <Historico />;
+    case 'lixeira':
+      return <Lixeira usuario={usuario} />;
+    default:
+      return <EmBreve id={id} />;
+  }
+}
