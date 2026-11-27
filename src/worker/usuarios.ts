@@ -20,33 +20,51 @@ async function administradoresAtivos(env: Env, excetoId: string): Promise<number
   return linha?.n ?? 0;
 }
 
+export interface ResultadoSincronia {
+  resultado: 'ok' | 'nao_configurado' | 'falhou';
+  mensagem: string;
+  emails?: number;
+}
+
 /**
  * Mantém o grupo do Access com os e-mails ativos, para que quem não está cadastrado
  * nem receba o código de entrada. Sem token configurado, não faz nada: o Worker
  * continua barrando quem não está na tabela.
  */
-export async function sincronizarAccess(env: Env, enviar: typeof fetch = fetch): Promise<'ok' | 'nao_configurado' | 'falhou'> {
-  if (!env.CF_API_TOKEN || !env.CF_CONTA_ID || !env.ACCESS_GRUPO_ID) return 'nao_configurado';
+export async function sincronizarAccess(env: Env, enviar: typeof fetch = fetch): Promise<ResultadoSincronia> {
+  if (!env.CF_API_TOKEN || !env.CF_CONTA_ID || !env.ACCESS_GRUPO_ID)
+    return { resultado: 'nao_configurado', mensagem: 'O segredo CF_API_TOKEN ainda não foi gravado no Worker.' };
   const { results } = await env.DB.prepare(
     'SELECT email FROM usuarios WHERE ativo = 1 AND excluido_em IS NULL ORDER BY email',
   ).all<{ email: string }>();
-  if (!results.length) return 'falhou';
-  const resposta = await enviar(
-    `https://api.cloudflare.com/client/v4/accounts/${env.CF_CONTA_ID}/access/groups/${env.ACCESS_GRUPO_ID}`,
-    {
+  if (!results.length) return { resultado: 'falhou', mensagem: 'Não há usuários ativos para enviar ao Access.' };
+  let resposta: Response;
+  try {
+    resposta = await enviar(`https://api.cloudflare.com/client/v4/accounts/${env.CF_CONTA_ID}/access/groups/${env.ACCESS_GRUPO_ID}`, {
       method: 'PUT',
       headers: { Authorization: `Bearer ${env.CF_API_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Equipe Oficina',
         include: results.map(({ email }) => ({ email: { email } })),
       }),
-    },
-  );
-  if (!resposta.ok) {
-    console.error('sincronia do Access falhou', resposta.status, await resposta.text());
-    return 'falhou';
+    });
+  } catch {
+    return { resultado: 'falhou', mensagem: 'Não foi possível falar com a Cloudflare. Tente de novo.' };
   }
-  return 'ok';
+  if (!resposta.ok) {
+    const corpo = await resposta.text();
+    console.error('sincronia do Access falhou', resposta.status, corpo);
+    const mensagem =
+      resposta.status === 400 && corpo.includes('6111')
+        ? 'O valor gravado em CF_API_TOKEN não tem o formato de um token (copie só o texto que começa com cfut_).'
+        : resposta.status === 401 || resposta.status === 403 || corpo.includes('Authentication error')
+          ? 'A Cloudflare recusou o token: confira a permissão "Access: Organizations, Identity Providers, and Groups — Editar" e a conta em "Recursos da conta".'
+          : resposta.status === 404
+            ? 'O grupo "Equipe Oficina" não foi encontrado no Access.'
+            : `A Cloudflare respondeu com erro ${resposta.status}.`;
+    return { resultado: 'falhou', mensagem };
+  }
+  return { resultado: 'ok', mensagem: `Grupo do Access atualizado com ${results.length} e-mail(s) ativo(s).`, emails: results.length };
 }
 
 function encerrar(ctx: Contexto, id: string, motivo: string) {
@@ -73,7 +91,7 @@ registrarGancho('usuarios', {
       throw new ErroApi(409, 'ultimo_administrador', 'O sistema precisa de pelo menos um administrador ativo.');
   },
   depois(ctx, acao, registro, anterior) {
-    ctx.esperar(sincronizarAccess(ctx.env).catch(() => 'falhou'));
+    ctx.esperar(sincronizarAccess(ctx.env).catch(() => null));
     if (!anterior) return;
     const r = registro as Registro | null;
     const perdeuAcesso = acao === 'excluir' || acao === 'apagar' || (r !== null && r.ativo === false);

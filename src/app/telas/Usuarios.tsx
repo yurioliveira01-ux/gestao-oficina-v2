@@ -5,6 +5,49 @@ import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { BarraSalvar, CampoEditavel, mensagemDeErro, useEdicao } from '../componentes/Formulario';
 import { quando, relativo } from '../formato';
+import { api } from '../api';
+
+interface ResultadoSincronia {
+  resultado: 'ok' | 'nao_configurado' | 'falhou';
+  mensagem: string;
+}
+
+/** Confere o token do Access (segredo CF_API_TOKEN) e atualiza o grupo de login na hora. */
+function ConferirAccess() {
+  const [resultado, setResultado] = useState<ResultadoSincronia | null>(null);
+  const [conferindo, setConferindo] = useState(false);
+  return (
+    <div className="cartao">
+      <h2>Login (Cloudflare Access)</h2>
+      <p className="fino">
+        Só entram os e-mails do grupo "Equipe Oficina". Com o segredo CF_API_TOKEN gravado no Worker, o grupo acompanha esta tela sozinho.
+      </p>
+      <div className="acoes" style={{ justifyContent: 'flex-start' }}>
+        <button
+          className="secundario"
+          disabled={conferindo}
+          onClick={async () => {
+            setConferindo(true);
+            try {
+              setResultado(await api<ResultadoSincronia>('POST', '/api/usuarios/sincronizar-access'));
+            } catch (e) {
+              setResultado({ resultado: 'falhou', mensagem: mensagemDeErro(e) });
+            }
+            setConferindo(false);
+          }}
+        >
+          {conferindo ? 'Conferindo…' : 'Conferir agora'}
+        </button>
+      </div>
+      {resultado && (
+        <p className={resultado.resultado === 'ok' ? 'sucesso' : 'erro'} role="status">
+          {resultado.resultado === 'ok' ? '✓ ' : ''}
+          {resultado.mensagem}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function NovoUsuario() {
   const conexao = useConexao();
@@ -157,6 +200,7 @@ export function Usuarios({ usuario, avisoAccess }: { usuario: UsuarioAtual; avis
       </div>
       {selecionado && <EditarUsuario key={selecionado.id} registro={selecionado} eu={usuario} aoFechar={() => setAberto(null)} />}
       <NovoUsuario />
+      <ConferirAccess />
     </section>
   );
 }

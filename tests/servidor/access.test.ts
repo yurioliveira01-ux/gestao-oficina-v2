@@ -3,7 +3,7 @@ import { env } from 'cloudflare:test';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { emailDaRequisicao, emailDoTokenAccess } from '../../src/worker/auth';
 import { sincronizarAccess } from '../../src/worker/usuarios';
-import { prepararEquipe } from './ajuda';
+import { chamar, prepararEquipe, TAINA, YURI } from './ajuda';
 
 const EQUIPE = 'oficina-moveis';
 const AUD = 'aud-da-aplicacao';
@@ -58,7 +58,7 @@ describe('sincronia da lista de e-mails do Access', () => {
   beforeEach(prepararEquipe);
 
   it('sem token configurado, não faz nada', async () => {
-    expect(await sincronizarAccess({ ...env, CF_API_TOKEN: undefined })).toBe('nao_configurado');
+    expect((await sincronizarAccess({ ...env, CF_API_TOKEN: undefined })).resultado).toBe('nao_configurado');
   });
 
   it('envia ao Access só os e-mails ativos', async () => {
@@ -69,9 +69,24 @@ describe('sincronia da lista de e-mails do Access', () => {
     }) as unknown as typeof fetch;
     await env.DB.prepare("UPDATE usuarios SET ativo = 0 WHERE email = 'matheus@oficina.test'").run();
     const resultado = await sincronizarAccess({ ...env, CF_API_TOKEN: 'token', CF_CONTA_ID: 'conta', ACCESS_GRUPO_ID: 'grupo' }, falso);
-    expect(resultado).toBe('ok');
+    expect(resultado).toMatchObject({ resultado: 'ok', emails: 3 });
     expect(pedidos[0]!.url).toBe('https://api.cloudflare.com/client/v4/accounts/conta/access/groups/grupo');
     expect(pedidos[0]!.auth).toBe('Bearer token');
     expect(pedidos[0]!.corpo.include.map((i: any) => i.email.email)).toEqual(['emilly@oficina.test', 'taina@oficina.test', 'yuri@oficina.test']);
+  });
+
+  it('explica quando a Cloudflare recusa o token', async () => {
+    const config = { ...env, CF_API_TOKEN: 'token', CF_CONTA_ID: 'conta', ACCESS_GRUPO_ID: 'grupo' };
+    const responder = (status: number, corpo: string) => (async () => new Response(corpo, { status })) as unknown as typeof fetch;
+    expect((await sincronizarAccess(config, responder(403, '{"errors":[{"code":10000,"message":"Authentication error"}]}'))).mensagem).toContain('recusou o token');
+    expect((await sincronizarAccess(config, responder(400, '{"errors":[{"code":6003,"error_chain":[{"code":6111}]}]}'))).mensagem).toContain('cfut_');
+    expect((await sincronizarAccess(config, responder(404, '{}'))).mensagem).toContain('não foi encontrado');
+  });
+
+  it('só administradores podem conferir pela tela', async () => {
+    expect((await chamar(TAINA, 'POST', '/api/usuarios/sincronizar-access')).status).toBe(403);
+    const r = await chamar(YURI, 'POST', '/api/usuarios/sincronizar-access');
+    expect(r.status).toBe(200);
+    expect(r.corpo.resultado).toBe('nao_configurado');
   });
 });

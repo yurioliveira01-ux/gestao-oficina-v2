@@ -113,7 +113,7 @@ app.get('/api/backups/:nome', exigirAdministrador, async (c) => {
   });
 });
 
-app.post('/api/usuarios/sincronizar-access', exigirAdministrador, async (c) => c.json({ resultado: await sincronizarAccess(c.env) }));
+app.post('/api/usuarios/sincronizar-access', exigirAdministrador, async (c) => c.json(await sincronizarAccess(c.env)));
 
 // ---------------------------------------------------------------- registros (todas as tabelas)
 
