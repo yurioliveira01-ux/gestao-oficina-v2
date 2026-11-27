@@ -42,7 +42,8 @@ export function isTeamService(record: { serviceType?: string }) {
   return ['Manutenção', 'Pós-venda'].includes(record.serviceType ?? '');
 }
 
-export function criarAgenda(calendario: Calendario = calendarioV84()) {
+/** `equipes`: nomes das equipes (padrão: as 5 do v84). */
+export function criarAgenda(calendario: Calendario = calendarioV84(), equipes: string[] = teams) {
   const onOrAfter = (date: string) => deliveryDate(dayBefore(date), 1, calendario);
   const roomDuration = (project: ProjetoV84) => (validTeamDays(project.teamDays) ? project.teamDays : defaultTeamDays);
 
@@ -77,7 +78,7 @@ export function criarAgenda(calendario: Calendario = calendarioV84()) {
 
   function planTeamWork(projects: ProjetoV84[], jobs: Trabalho[], today: string, services: Servico[] = []) {
     const jobsByQuote = new Map(jobs.filter((job) => job.quote).map((job) => [job.quote, job]));
-    const schedules = new Map<string, Agenda>(teams.map((team) => [team, { entries: [], services: [], free: onOrAfter(today) }]));
+    const schedules = new Map<string, Agenda>(equipes.map((team) => [team, { entries: [], services: [], free: onOrAfter(today) }]));
     for (const service of services) {
       if (isTeamService(service) && service.serviceStatus !== 'Realizado' && validTeamEnd(service.date) && service.date >= today) {
         schedules.get(service.serviceTeam ?? '')?.services.push(service);

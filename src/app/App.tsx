@@ -16,6 +16,8 @@ import { Clientes } from './telas/Clientes';
 import { Briefings } from './telas/Briefings';
 import { Detalhamentos } from './telas/Detalhamentos';
 import { Orcamentos } from './telas/orcamentos/Orcamentos';
+import { Producao } from './telas/Producao';
+import { Agenda } from './telas/Agenda';
 import { PRONTAS } from './prontas';
 
 type Sessao =
@@ -248,6 +250,10 @@ function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual;
       return <Detalhamentos />;
     case 'orcamentos':
       return <Orcamentos />;
+    case 'producao':
+      return <Producao />;
+    case 'agenda':
+      return <Agenda />;
     default:
       return <EmBreve id={id} />;
   }

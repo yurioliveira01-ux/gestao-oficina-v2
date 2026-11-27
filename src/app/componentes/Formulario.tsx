@@ -1,6 +1,7 @@
 // Edição de registros: campos, botão Salvar com "Salvo", e a tela de conflito.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { SessaoContexto } from '../sessao';
 import { TABELAS, type Campo, type NomeTabela, type Registro } from '../../shared/tabelas';
 import type { RespostaConflito } from '../../shared/api';
 import { dados, useConexao, useTabela } from '../dados';
@@ -25,6 +26,8 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
   const [estado, setEstado] = useState<'parado' | 'salvando' | 'salvo'>('parado');
   const [erro, setErro] = useState<string | null>(null);
   const [conflito, setConflito] = useState<RespostaConflito | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
+  const eu = useContext(SessaoContexto);
   // Referências com o valor mais novo: os salvamentos rodam em fila e não podem usar valores antigos.
   const baseRef = useRef(base);
   const rascunhoRef = useRef(rascunho);
@@ -77,11 +80,35 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
         setEstado('salvo');
       } catch (e) {
         setEstado('parado');
-        if (e instanceof ErroDaApi && e.conflito) setConflito(e.conflito);
-        else setErro(mensagemDeErro(e));
+        const c = e instanceof ErroDaApi ? e.conflito : null;
+        if (!c) return setErro(mensagemDeErro(e));
+        // Sem campo em disputa (a outra mudança foi em outros campos): combina sozinho, sem perguntar.
+        const emDisputa = Object.keys(valores).filter((campo) => c.alterados.some((a) => a.campo === campo));
+        if (c.atual && !c.atual.excluido_em && !emDisputa.length && !sobre) {
+          dados.aplicarRegistro(tabela, c.atual.id, c.atual, c.atual.versao);
+          setBase(c.atual);
+          const outros = [...new Set(c.alterados.map((a) => a.por))].filter((n) => n !== eu?.nome);
+          if (outros.length) setAviso(`${outros.join(', ')} também alterou este registro; as duas mudanças foram mantidas.`);
+          await gravarAgora(valores, c.atual);
+          return;
+        }
+        setConflito(c);
       }
     });
     return fila.current;
+  }
+
+  /** Nova tentativa direta (já dentro da fila), sobre a versão indicada. */
+  async function gravarAgora(valores: Record<string, unknown>, sobre: Registro) {
+    try {
+      const novo = await dados.alterar(tabela, sobre, valores);
+      setBase(novo);
+      setRascunho((r) => Object.fromEntries(Object.entries(r).filter(([c, v]) => !(c in valores) || !iguais(v, valores[c]))));
+      setEstado('salvo');
+    } catch (e) {
+      if (e instanceof ErroDaApi && e.conflito) setConflito(e.conflito);
+      else setErro(mensagemDeErro(e));
+    }
   }
 
   return {
@@ -93,6 +120,8 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
     estado,
     erro,
     conflito,
+    /** Aviso de combinação automática com a mudança de outra pessoa. */
+    aviso,
     /** Outra pessoa salvou enquanto este rascunho estava aberto. */
     outraPessoaAlterou: Boolean(base && registro && registro.versao > base.versao && alterados.length),
     salvar: () => gravar(null),
@@ -274,6 +303,7 @@ export function BarraSalvar({ edicao, rotulo = 'Salvar' }: { edicao: Edicao; rot
         </p>
       )}
       {edicao.erro && <p className="erro" role="alert">{edicao.erro}</p>}
+      {edicao.aviso && <p className="fino" role="status">{edicao.aviso}</p>}
       <div className="acoes">
         {edicao.estado === 'salvo' && <span className="salvo" role="status">Salvo</span>}
         {edicao.alterados.length > 0 && (
@@ -470,6 +500,7 @@ export function CampoAuto({
       />
       {edicao.estado === 'salvo' && <span className="ok-mini" aria-label="Salvo">✓</span>}
       {edicao.erro && <span className="erro">{edicao.erro}</span>}
+      {edicao.aviso && <span className="fino">{edicao.aviso}</span>}
       {edicao.conflito && (
         <TelaConflito tabela={tabela} conflito={edicao.conflito} meus={{ [campo]: edicao.valor(campo) }} aoResolver={(v) => void edicao.resolver(v)} />
       )}

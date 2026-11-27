@@ -19,6 +19,11 @@ const R = String(Date.now()).slice(-5);
   const foto = (p, n) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
   const p = await abrir('yuri@oficina.test');
   await p.goto(B + '/#/orcamentos');
+  // Padrões conhecidos para a conta conferida: imposto 8%, sem comissão, multiplicador 3, margem 0.
+  await p.evaluate(async () => {
+    const c = (await (await fetch('/api/t/configuracoes/empresa')).json()).registro;
+    await fetch('/api/t/configuracoes/empresa', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versao: c.versao, dados: { imposto_padrao: 8, comissao_padrao: 0, multiplicador_padrao: 3, margem_padrao: 0 } }) });
+  });
   await p.getByRole('heading', { name: 'Novo orçamento' }).waitFor();
   await p.getByLabel('Nome do projeto *').fill('Cozinha Teste ' + R);
   await p.getByRole('button', { name: 'Criar e adicionar ambientes' }).click();

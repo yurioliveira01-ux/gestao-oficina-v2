@@ -334,3 +334,4 @@ details.cartao > summary { cursor: pointer; display: flex; gap: 8px; align-items
 .campo-auto .ok-mini { position: absolute; right: 6px; top: 2px; font-size: 0.8rem; }
 .campo-auto .erro { display: block; }
 .lista-aprovacao { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 6px; }
+.primeira-maiuscula::first-letter { text-transform: uppercase; }

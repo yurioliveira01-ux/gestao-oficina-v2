@@ -252,6 +252,8 @@ export const TABELAS = {
       custo_real_ferragens: n('Custo real de ferragens (R$)', { min: 0, valor: true }),
       ambientes_concluidos: { tipo: 'json', rotulo: 'Ambientes concluídos pela equipe' },
       observacoes: t('Observações'),
+      prazo_na_conclusao: d('Prazo na data da conclusão'),
+      equipe_na_conclusao: t('Equipe na data da conclusão'),
     },
   },
 
