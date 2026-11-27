@@ -1,5 +1,6 @@
 // Lista, envio e download de anexos de um briefing (arquivos do cliente ou detalhamentos).
 import { useRef, useState } from 'react';
+import { maisRecentes } from '../ordem';
 import type { RespostaGravacao } from '../../shared/api';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode } from '../sessao';
@@ -26,7 +27,7 @@ export function Anexos({ briefingId, categoria }: { briefingId: string; categori
   const [enviando, setEnviando] = useState(false);
   const lista = anexos.lista
     .filter((a) => a.briefing_id === briefingId && a.categoria === categoria)
-    .sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+    .sort(maisRecentes);
 
   async function enviar(arquivos: File[]) {
     setEnviando(true);

@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { maisRecentes } from '../ordem';
 import { ETAPAS_CLIENTE } from '../../shared/opcoes';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useTabela } from '../dados';
@@ -167,7 +168,7 @@ export function Clientes() {
   };
   const lista = clientes.lista
     .filter((c) => combina(c, busca, BUSCA) && (!etapa || c.etapa === etapa))
-    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    .sort(maisRecentes);
   const selecionado = clientes.lista.find((c) => c.id === aberto);
 
   return (

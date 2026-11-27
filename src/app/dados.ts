@@ -6,6 +6,7 @@
 // - Nada fica guardado no navegador além do que está na tela.
 
 import { useSyncExternalStore } from 'react';
+import { maisRecentes } from './ordem';
 import type { NomeTabela, Registro } from '../shared/tabelas';
 import type { AvisoMudanca, MensagemTempoReal, RespostaGravacao, RespostaLista, RespostaMudancas } from '../shared/api';
 import { api, ErroDaApi } from './api';
@@ -57,7 +58,7 @@ class Dados {
   }
 
   private refazerLista(t: Tabela) {
-    t.lista = [...t.registros.values()].filter((r) => r.excluido_em === null);
+    t.lista = [...t.registros.values()].filter((r) => r.excluido_em === null).sort(maisRecentes);
   }
 
   instantaneo(nome: NomeTabela): Tabela {

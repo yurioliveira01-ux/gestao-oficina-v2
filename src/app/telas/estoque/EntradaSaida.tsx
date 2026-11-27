@@ -3,6 +3,7 @@
 // saída com quem retirou, uso geral ou projeto, e motivo. O servidor recusa saída sem saldo.
 
 import { useMemo, useRef, useState } from 'react';
+import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import type { RespostaGravacao } from '../../../shared/api';
 import { dados, useConexao, useTabela } from '../../dados';
@@ -58,7 +59,7 @@ export function SeletorMaterial({
   const recentes = useMemo(() => {
     const vistos = new Set<string>();
     const lista: Registro[] = [];
-    for (const m of [...estoque.movimentacoes.lista].sort((a, b) => b.criado_em.localeCompare(a.criado_em))) {
+    for (const m of [...estoque.movimentacoes.lista].sort(maisRecentes)) {
       const id = String(m.material_id);
       if (vistos.has(id)) continue;
       vistos.add(id);
@@ -476,7 +477,7 @@ export function EntradaSaida() {
   const hoje = hojeEmSaoPaulo();
   const deHoje = estoque.movimentacoes.lista
     .filter((m) => m.data === hoje || m.criado_em.slice(0, 10) === hoje)
-    .sort((a, b) => b.criado_em.localeCompare(a.criado_em))
+    .sort(maisRecentes)
     .slice(0, 30);
   const gravou = (msg: string) => {
     setMensagem(msg);

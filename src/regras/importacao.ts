@@ -119,6 +119,32 @@ const chaveNome = (v: unknown) =>
     .toLocaleLowerCase('pt-BR')
     .replace(/\s+/g, ' ');
 
+/**
+ * Momento de ordenação de cada registro (vai em alterado_em, que não aparece nas telas): reproduz o
+ * "mais novo primeiro" do v84. Com data no v84, vale a data (desempate pela posição no backup);
+ * sem data, o v84 punha depois de todos os datados, na ordem do backup: aqui ficam alguns segundos
+ * antes do registro datado mais antigo, na mesma sequência. `maisNovoPrimeiro`: os orçamentos do v84
+ * eram guardados com o mais novo no início; os demais cadastros, com o mais novo no fim.
+ */
+export function momentosDeOrdem(registros: Obj[], data: (x: Obj) => unknown, maisNovoPrimeiro: boolean, hoje: string): string[] {
+  const n = registros.length;
+  const reais = registros.map((x) => {
+    const v = data(x);
+    const t = typeof v === 'string' ? Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T12:00:00Z' : v) : NaN;
+    return Number.isFinite(t) ? t : null;
+  });
+  const datados = reais.filter((t): t is number => t !== null);
+  const base = datados.length ? Math.min(...datados) : Date.parse(hoje + 'T12:00:00Z');
+  const semData = registros.map((_, i) => i).filter((i) => reais[i] === null);
+  const sequencia = maisNovoPrimeiro ? semData : [...semData].reverse();
+  const saida: string[] = new Array(n);
+  sequencia.forEach((i, pos) => (saida[i] = new Date(base - (pos + 1) * 1000).toISOString()));
+  reais.forEach((t, i) => {
+    if (t !== null) saida[i] = new Date(t + (maisNovoPrimeiro ? n - i : i)).toISOString();
+  });
+  return saida;
+}
+
 /** Etapas de produção do v84 que mudaram de nome (decidido em 26/11/2026). */
 export const ETAPAS_V84: Record<string, string> = { 'Planejamento e projeto': 'Projeto executivo', Produção: 'Fabricação' };
 
@@ -146,7 +172,8 @@ export function converterBackup(
   const clientes = ops.clients ?? [];
   const idCliente = new Map<string, string>();
   const clientePorNome = new Map<string, string>();
-  for (const c of clientes) {
+  const ordemClientes = momentosDeOrdem(clientes, (c) => c.createdAt, false, opcoes.hoje);
+  for (const [i, c] of clientes.entries()) {
     const id = idV84('cli', c.id);
     idCliente.set(String(c.id), id);
     const etapa = (ETAPAS_CLIENTE as readonly string[]).includes(c.stage) ? c.stage : 'Novo contato';
@@ -155,6 +182,7 @@ export function converterBackup(
     tabelas.clientes.push({
       id,
       criado_em: momento(c.createdAt),
+      alterado_em: ordemClientes[i],
       excluido_em: momento(c.deletedAt),
       nome: txt(c.name) ?? 'Cliente sem nome',
       documento: txt(c.document),
@@ -176,7 +204,7 @@ export function converterBackup(
   for (const c of clientes) if (c.deletedAt && !clientePorNome.has(chaveNome(c.name))) clientePorNome.set(chaveNome(c.name), idCliente.get(String(c.id))!);
   let clientesCriados = 0;
   /** Cliente do registro: pelo código; sem ele, pelo nome; sem cadastro, cria um com o nome. */
-  const clienteDe = (codigo: unknown, nome: unknown, etapa: string) => {
+  const clienteDe = (codigo: unknown, nome: unknown, etapa: string, ordem?: string) => {
     const porCodigo = codigo ? idCliente.get(String(codigo)) : undefined;
     if (porCodigo) return porCodigo;
     const k = chaveNome(nome);
@@ -186,7 +214,7 @@ export function converterBackup(
     const id = idV84('cli', 'nome', k);
     clientePorNome.set(k, id);
     clientesCriados++;
-    tabelas.clientes.push({ id, nome: String(nome).trim(), etapa, observacoes: 'Cadastro criado na importação do v84: o orçamento tinha só o nome do cliente.' });
+    tabelas.clientes.push({ id, alterado_em: ordem, nome: String(nome).trim(), etapa, observacoes: 'Cadastro criado na importação do v84: o orçamento tinha só o nome do cliente.' });
     return id;
   };
 
@@ -194,13 +222,15 @@ export function converterBackup(
   const estoque = ops.stock ?? [];
   const idMaterial = new Map<string, string>();
   const custoMaterial = new Map<string, number | null>();
-  for (const s of estoque) {
+  const ordemEstoque = momentosDeOrdem(estoque, (x) => x.createdAt, false, opcoes.hoje);
+  for (const [i, s] of estoque.entries()) {
     const id = idV84('mat', s.id);
     idMaterial.set(String(s.id), id);
     custoMaterial.set(id, num(s.cost));
     tabelas.materiais.push({
       id,
       criado_em: momento(s.createdAt),
+      alterado_em: ordemEstoque[i],
       excluido_em: momento(s.deletedAt),
       nome: txt(s.name) ?? 'Material sem nome',
       tipo: txt(s.category),
@@ -219,8 +249,11 @@ export function converterBackup(
   const projetoPorId = new Map<string, Obj>();
   const conferencia: ConferenciaOrcamento[] = [];
   let itensSemMaterial = 0;
-  for (const p of backup.projects) {
+  const dataDoOrcamento = (p: Obj) => p.createdAt ?? p.marcenpro?.created_date;
+  const ordemOrcamentos = momentosDeOrdem(backup.projects, dataDoOrcamento, true, opcoes.hoje);
+  for (const [posicao, p] of backup.projects.entries()) {
     const id = idV84('orc', p.id);
+    const ordem = ordemOrcamentos[posicao];
     idOrcamento.set(String(p.id), id);
     projetoPorId.set(String(p.id), p);
     let n = 0;
@@ -230,18 +263,19 @@ export function converterBackup(
     const orcamento: Linha = {
       ...imp.orcamento,
       id,
-      criado_em: momento(p.createdAt),
+      criado_em: momento(dataDoOrcamento(p)),
+      alterado_em: ordem,
       excluido_em: momento(p.deletedAt),
-      cliente_id: clienteDe(p.clientId, p.client, situacao === 'Aprovado' ? 'Fechado' : situacao === 'Recusado' ? 'Perdido' : 'Proposta enviada'),
+      cliente_id: clienteDe(p.clientId, p.client, situacao === 'Aprovado' ? 'Fechado' : situacao === 'Recusado' ? 'Perdido' : 'Proposta enviada', ordem),
       equipe_id: equipeId(p.team),
     };
-    const ambientes = imp.ambientes.map((a) => ({ ...a, orcamento_id: id }));
+    const ambientes = imp.ambientes.map((a) => ({ ...a, orcamento_id: id, alterado_em: ordem }));
     const itens = imp.itens.map((i, ordem) => {
       const material = i.material_id ? (idMaterial.get(String(i.material_id)) ?? null) : null;
       if (i.material_id && !material) itensSemMaterial++;
-      return { ...i, id: idV84('itm', p.id, ordem, (p.items?.[ordem] as Obj | undefined)?.id), orcamento_id: id, material_id: material };
+      return { ...i, id: idV84('itm', p.id, ordem, (p.items?.[ordem] as Obj | undefined)?.id), orcamento_id: id, material_id: material, alterado_em: orcamento.alterado_em };
     });
-    const partes = imp.partes.map((x, ordem) => ({ ...x, id: idV84('pag', p.id, ordem), orcamento_id: id }));
+    const partes = imp.partes.map((x, i) => ({ ...x, id: idV84('pag', p.id, i), orcamento_id: id, alterado_em: ordem }));
     tabelas.orcamentos.push(orcamento);
     tabelas.orcamento_ambientes.push(...ambientes);
     tabelas.orcamento_itens.push(...itens);
@@ -280,11 +314,13 @@ export function converterBackup(
   if (diferentes.length) avisos.push(`${diferentes.length} orçamento(s) com cálculo diferente do v84: ${diferentes.map((c) => c.titulo).join('; ')}.`);
 
   // Briefings --------------------------------------------------------
-  for (const b of ops.briefs ?? []) {
+  const ordemBriefings = momentosDeOrdem(ops.briefs ?? [], (x) => x.createdAt, false, opcoes.hoje);
+  for (const [i, b] of (ops.briefs ?? []).entries()) {
     const id = idV84('bri', b.id);
     tabelas.briefings.push({
       id,
       criado_em: momento(b.createdAt),
+      alterado_em: ordemBriefings[i],
       excluido_em: momento(b.deletedAt),
       cliente_id: clienteDe(b.client, idCliente.has(String(b.client)) ? null : b.client, 'Em atendimento'),
       orcamento_id: b.quote ? (idOrcamento.get(String(b.quote)) ?? null) : null,
@@ -300,7 +336,8 @@ export function converterBackup(
   // Produção ----------------------------------------------------------
   const idProducao = new Map<string, string>();
   const producaoDoOrcamento = new Map<string, string>();
-  for (const j of ops.jobs ?? []) {
+  const ordemProducao = momentosDeOrdem(ops.jobs ?? [], (x) => x.createdAt, false, opcoes.hoje);
+  for (const [i, j] of (ops.jobs ?? []).entries()) {
     const id = idV84('prd', j.id);
     idProducao.set(String(j.id), id);
     const p = j.quote ? projetoPorId.get(String(j.quote)) : undefined;
@@ -315,6 +352,7 @@ export function converterBackup(
     tabelas.producao.push({
       id,
       criado_em: momento(j.createdAt),
+      alterado_em: ordemProducao[i],
       excluido_em: momento(j.deletedAt),
       orcamento_id: orcamentoId,
       nome_projeto: txt(j.name) ?? txt(p?.name) ?? 'Projeto',
@@ -339,7 +377,8 @@ export function converterBackup(
   const saldoV84 = new Map<string, number>();
   let semMaterial = 0;
   let semCusto = 0;
-  for (const m of ops.moves ?? []) {
+  const ordemMovimentos = momentosDeOrdem(ops.moves ?? [], (x) => x.createdAt ?? x.date, false, opcoes.hoje);
+  for (const [i, m] of (ops.moves ?? []).entries()) {
     const delta = Number(m.delta);
     const materialV84 = String(m.stock ?? '');
     saldoV84.set(materialV84, (saldoV84.get(materialV84) ?? 0) + (Number.isFinite(delta) ? delta : 0));
@@ -360,6 +399,7 @@ export function converterBackup(
     tabelas.movimentacoes.push({
       id,
       criado_em: momento(m.createdAt),
+      alterado_em: ordemMovimentos[i],
       excluido_em: momento(m.deletedAt),
       material_id: materialId,
       sentido: saida ? 'saida' : 'entrada',
@@ -378,11 +418,13 @@ export function converterBackup(
   if (semCusto) avisos.push(`${semCusto} entrada(s) de estoque de materiais sem custo cadastrado vão aparecer em “Aguardando custo”.`);
 
   // Financeiro e pós-venda -------------------------------------------
-  for (const l of ops.ledger ?? []) {
+  const ordemLancamentos = momentosDeOrdem(ops.ledger ?? [], (x) => x.createdAt ?? x.date, false, opcoes.hoje);
+  for (const [i, l] of (ops.ledger ?? []).entries()) {
     const id = idV84('lan', l.id);
     tabelas.lancamentos.push({
       id,
       criado_em: momento(l.createdAt),
+      alterado_em: ordemLancamentos[i],
       excluido_em: momento(l.deletedAt),
       descricao: txt(l.name) ?? 'Lançamento',
       tipo: l.type === 'Despesa' ? 'Despesa' : 'Receita',
@@ -395,7 +437,8 @@ export function converterBackup(
     });
     original('lancamento', 'lancamentos', id, l, l.id);
   }
-  for (const r of ops.nps ?? []) {
+  const ordemPosvenda = momentosDeOrdem(ops.nps ?? [], (x) => x.createdAt ?? x.date, false, opcoes.hoje);
+  for (const [i, r] of (ops.nps ?? []).entries()) {
     const id = idV84('pos', r.id);
     lembrarEquipe(r.serviceTeam);
     const orcamentoId = r.quote ? (idOrcamento.get(String(r.quote)) ?? null) : null;
@@ -405,6 +448,7 @@ export function converterBackup(
     tabelas.posvenda.push({
       id,
       criado_em: momento(r.createdAt),
+      alterado_em: ordemPosvenda[i],
       excluido_em: momento(r.deletedAt),
       nome: txt(r.name) ?? 'Registro de pós-venda',
       cliente_id: p ? clienteDe(p.clientId, p.client, 'Fechado') : null,

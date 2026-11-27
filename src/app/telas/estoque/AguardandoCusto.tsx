@@ -2,6 +2,7 @@
 // para a administração preencher o custo unitário (ou o total do item).
 
 import { useState } from 'react';
+import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao } from '../../dados';
 import { mensagemDeErro } from '../../componentes/Formulario';
@@ -111,7 +112,7 @@ export function AguardandoCusto() {
   const estoque = useEstoque();
   const pendentes = estoque.movimentacoes.lista
     .filter((m) => m.sentido === 'entrada' && (m.custo_unitario === null || m.custo_unitario === undefined))
-    .sort((a, b) => String(a.data ?? '').localeCompare(String(b.data ?? '')) || a.criado_em.localeCompare(b.criado_em));
+    .sort(maisRecentes);
   return (
     <section className="pagina">
       <h1>Aguardando custo</h1>

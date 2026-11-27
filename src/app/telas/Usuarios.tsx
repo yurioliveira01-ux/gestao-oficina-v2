@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { maisRecentes } from '../ordem';
 import type { UsuarioAtual } from '../../shared/api';
 import { NOME_PERFIL, PERFIS, type Perfil } from '../../shared/opcoes';
 import type { Registro } from '../../shared/tabelas';
@@ -153,7 +154,7 @@ function EditarUsuario({ registro, eu, aoFechar }: { registro: Registro; eu: Usu
 export function Usuarios({ usuario, avisoAccess }: { usuario: UsuarioAtual; avisoAccess: boolean }) {
   const usuarios = useTabela('usuarios');
   const [aberto, setAberto] = useState<string | null>(null);
-  const lista = [...usuarios.lista].sort((a, b) => Number(b.ativo) - Number(a.ativo) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const lista = [...usuarios.lista].sort(maisRecentes);
   const selecionado = lista.find((u) => u.id === aberto);
   return (
     <section className="pagina">

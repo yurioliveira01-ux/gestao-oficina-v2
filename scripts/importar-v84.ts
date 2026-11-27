@@ -6,6 +6,8 @@
 //   npx esbuild scripts/importar-v84.ts --bundle --platform=node --format=esm --outfile=dist/importar-v84.mjs
 //   NODE_USE_ENV_PROXY=1 node dist/importar-v84.mjs <backup-oficina.json> <email-do-administrador>            (só confere)
 //   NODE_USE_ENV_PROXY=1 node dist/importar-v84.mjs <backup-oficina.json> <email-do-administrador> --gravar   (grava)
+//   NODE_USE_ENV_PROXY=1 node dist/importar-v84.mjs <backup-oficina.json> <email-do-administrador> --acertar-ordem
+//     (só para registros já importados e nunca editados: acerta a ordem "mais recente primeiro" como no v84)
 // Só imprime contagens e totais, nunca dados de clientes.
 
 import { readFileSync } from 'node:fs';
@@ -66,6 +68,7 @@ async function main() {
   const [arquivo, email, opcao] = process.argv.slice(2);
   if (!arquivo || !email) throw new Error('Uso: importar-v84.mjs <backup.json> <email-do-administrador> [--gravar]');
   const gravar = opcao === '--gravar';
+  const acertarOrdem = opcao === '--acertar-ordem';
   const DB = d1();
   const usuarios = (await DB.prepare('SELECT id, nome, email, perfil, ativo FROM usuarios WHERE excluido_em IS NULL').all()).results as Registro[];
   const admin = usuarios.find((u) => String(u.email).toLowerCase() === email.toLowerCase());
@@ -89,6 +92,26 @@ async function main() {
   for (const a of r.avisos) console.log('aviso:', a.replace(/: .*$/, ''));
   console.log('linhas:', Object.fromEntries(ORDEM_IMPORTACAO.map((t) => [t, r.tabelas[t].length])));
   if (c.orcamentos.some((o) => !o.igual)) throw new Error('Há orçamentos com cálculo diferente do v84: nada foi gravado.');
+  if (acertarOrdem) {
+    // Só o momento de ordenação (alterado_em) e, nos orçamentos, a data de criação do MarcenPro.
+    // Registros editados no sistema novo (versão > 1) ficam como estão.
+    const lit = (v: unknown) => (v === null || v === undefined ? 'NULL' : `'${String(v).replace(/'/g, "''")}'`);
+    for (const t of ORDEM_IMPORTACAO.filter((x) => x !== 'v84_originais' && x !== 'custos_mensais_equipe')) {
+      const linhas = r.tabelas[t].filter((l) => typeof l.alterado_em === 'string');
+      let acertados = 0;
+      for (let i = 0; i < linhas.length; i += 100) {
+        const parte = linhas.slice(i, i + 100);
+        const casos = (campo: string) => `CASE id ${parte.map((l) => `WHEN ${lit(l.id)} THEN ${lit(l[campo])}`).join(' ')} ELSE ${campo} END`;
+        const criado = t === 'orcamentos' ? `, criado_em = COALESCE(${casos('criado_em')}, criado_em)` : '';
+        const res = await consultar(
+          `UPDATE ${t} SET alterado_em = ${casos('alterado_em')}${criado} WHERE versao = 1 AND id IN (${parte.map((l) => lit(l.id)).join(', ')}) RETURNING id`,
+        );
+        acertados += res.length;
+      }
+      console.log(`${t}: ordem acertada em ${acertados} de ${linhas.length}`);
+    }
+    return;
+  }
   if (!gravar) {
     console.log('\nSó conferência (use --gravar para gravar).');
     return;

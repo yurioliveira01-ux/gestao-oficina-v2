@@ -19,7 +19,7 @@ const valor = (t) => Number(t.replace(/[^\d,-]/g, '').replace(',', '.'));
   const foto = (p, n) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
   const p = await abrir('yuri@oficina.test');
   await p.goto(B + '/#/producao');
-  const cartao = p.locator('.kanban-coluna[aria-label="Medição técnica"] .kanban-cartao').last();
+  const cartao = p.locator('.kanban-coluna[aria-label="Medição técnica"] .kanban-cartao').first();
   await cartao.waitFor();
   const nome = (await cartao.locator('span').first().innerText()).trim();
   ok('projeto na coluna Medição técnica: ' + nome);

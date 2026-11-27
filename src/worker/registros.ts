@@ -426,12 +426,14 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
     const id = typeof l.id === 'string' && ID_VALIDO.test(l.id) ? l.id : crypto.randomUUID();
     const criadoEm = typeof l.criado_em === 'string' && Number.isFinite(Date.parse(l.criado_em)) ? new Date(l.criado_em).toISOString() : momento;
     const excluidoEm = typeof l.excluido_em === 'string' && Number.isFinite(Date.parse(l.excluido_em)) ? new Date(l.excluido_em).toISOString() : null;
+    // Importação: o momento de ordenação do registro de origem (as listas mostram o mais recente primeiro).
+    const alteradoEm = typeof l.alterado_em === 'string' && Number.isFinite(Date.parse(l.alterado_em)) ? new Date(l.alterado_em).toISOString() : momento;
     const valores: Record<string, string | number | null> = {};
     for (const [nome, campo] of Object.entries(def.campos)) {
       if (nome in l) valores[nome] = paraBanco(nome, campo, l[nome]);
       else if (campo.obrigatorio) paraBanco(nome, campo, undefined);
     }
-    return { id, criadoEm, excluidoEm, valores };
+    return { id, criadoEm, alteradoEm, excluidoEm, valores };
   });
   const nomes = [...new Set(preparadas.flatMap((p) => Object.keys(p.valores)))];
   const foto = fotoSql(tabela);
@@ -457,7 +459,7 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
     const comandos: D1PreparedStatement[] = [];
     for (const g of grupos.slice(i, i + 5)) {
       const valores = g
-        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(momento), usuario, literal(p.excluidoEm), ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
+        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(p.alteradoEm), usuario, literal(p.excluidoEm), ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
         .join(',\n');
       comandos.push(
         ctx.env.DB.prepare(

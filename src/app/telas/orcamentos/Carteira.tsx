@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { maisRecentes } from '../../ordem';
 import { SITUACOES_ORCAMENTO } from '../../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
@@ -127,7 +128,7 @@ export function Carteira() {
         ['nome_projeto', 'numero', '_cliente', '_ambientes'],
       ),
     )
-    .sort((a, b) => b.orcamento.criado_em.localeCompare(a.orcamento.criado_em));
+    .sort((a, b) => maisRecentes(a.orcamento, b.orcamento));
   const grupos = new Map<string, Orcamento[]>();
   for (const o of filtrados) {
     const k = nomeCliente.get(String(o.orcamento.cliente_id)) ?? 'Sem cliente';

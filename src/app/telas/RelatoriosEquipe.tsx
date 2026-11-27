@@ -2,6 +2,7 @@
 // (regular + horas extras das despesas extras), pontualidade e manutenções/pós-vendas. Mesmas contas do v84.
 
 import { useEffect, useRef, useState } from 'react';
+import { maisRecentes } from '../ordem';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { mensagemDeErro } from '../componentes/Formulario';
@@ -80,8 +81,8 @@ export function RelatoriosEquipe() {
   });
   const doMes = entregas.filter((e) => inMonth(e.date, mes));
   const concluidos = doMes
-    .map((e) => ({ entrega: e, resumo: porProducao.get(e.producaoId) }))
-    .sort((a, b) => String(b.entrega.date).localeCompare(String(a.entrega.date)));
+    .map((e) => ({ entrega: e, resumo: porProducao.get(e.producaoId), registro: producao.lista.find((p) => p.id === e.producaoId)! }))
+    .sort((a, b) => maisRecentes(a.registro, b.registro));
   const porEquipe = nomes.map((n) => {
     const lista = concluidos.filter((c) => c.entrega.team === n);
     return { equipe: n, quantos: lista.length, venda: somaCompleta(lista.map((c) => c.resumo?.financas?.sale)), lucro: somaCompleta(lista.map((c) => c.resumo?.financas?.profit)) };
@@ -103,7 +104,7 @@ export function RelatoriosEquipe() {
   const semClassificar = doMes.filter((e) => !e.date || !nomes.includes(e.team ?? '')).length;
   const servicos = posvenda.lista
     .filter((r) => (r.tipo === 'Manutenção' || r.tipo === 'Pós-venda') && inMonth(r.data, mes))
-    .sort((a, b) => String(b.data).localeCompare(String(a.data)));
+    .sort(maisRecentes);
   const titulo = (r: (typeof concluidos)[number]) => (r.resumo?.projeto.cliente?.nome as string) ?? (producao.lista.find((p) => p.id === r.entrega.producaoId)?.nome_projeto as string) ?? 'Projeto';
   return (
     <section className="pagina">

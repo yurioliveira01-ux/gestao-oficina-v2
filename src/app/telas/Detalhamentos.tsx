@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { maisRecentes } from '../ordem';
 import { useTabela } from '../dados';
 import { Anexos } from '../componentes/Anexos';
 import { combina } from '../componentes/Registro';
@@ -13,7 +14,7 @@ export function Detalhamentos() {
   const quantos = (id: string) => anexos.lista.filter((a) => a.briefing_id === id && a.categoria === 'detalhamento').length;
   const lista = briefings.lista
     .filter((b) => combina({ ...b, _cliente: nomeCliente(b.cliente_id) }, busca, ['nome_projeto', '_cliente']))
-    .sort((a, b) => quantos(b.id) - quantos(a.id) || b.criado_em.localeCompare(a.criado_em));
+    .sort(maisRecentes);
   return (
     <section className="pagina">
       <h1>Detalhamentos</h1>

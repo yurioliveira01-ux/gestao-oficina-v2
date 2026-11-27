@@ -2,6 +2,7 @@
 // gráfico mensal do ano, resumo financeiro e lucro real por projeto, e simulador de cartão e boleto.
 
 import { useMemo, useState } from 'react';
+import { maisRecentes } from '../../ordem';
 import { dados, useConexao, useTabela } from '../../dados';
 import { mensagemDeErro } from '../../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina } from '../../componentes/Registro';
@@ -53,7 +54,7 @@ function FluxoDeCaixa() {
         (!mes || String(l.vencimento ?? '').startsWith(mes)) &&
         combina({ ...l, _orc: titulo(l.orcamento_id) }, busca, ['descricao', 'categoria', '_orc']),
     )
-    .sort((a, b) => String(a.vencimento ?? '').localeCompare(String(b.vencimento ?? '')) || a.criado_em.localeCompare(b.criado_em));
+    .sort(maisRecentes);
   const aberto = consulta.get('id') ? lancamentos.lista.find((l) => l.id === consulta.get('id')) : undefined;
   const categorias = [...new Set(lancamentos.lista.map((l) => l.categoria).filter((c): c is string => typeof c === 'string' && Boolean(c)))].sort();
   return (
@@ -245,7 +246,7 @@ function LucroPorProjeto() {
     lancamentos.lista.filter((l) => l.orcamento_id === orcamentoId && l.tipo === 'Receita' && l.situacao === 'Liquidado').reduce((t, l) => t + (Number(l.valor) || 0), 0);
   const linhas = lista
     .filter(({ projeto }) => (filtro === 'todos' ? true : filtro === 'concluidos' ? projeto.p.etapa === 'Concluído' : projeto.p.etapa !== 'Concluído'))
-    .sort((a, b) => String(b.projeto.p.data_conclusao ?? '9999').localeCompare(String(a.projeto.p.data_conclusao ?? '9999')) || String(a.projeto.p.nome_projeto).localeCompare(String(b.projeto.p.nome_projeto), 'pt-BR'));
+    .sort((a, b) => maisRecentes(a.projeto.p, b.projeto.p));
   const somar = (f: (x: (typeof linhas)[number]) => number | undefined) => linhas.reduce((t, x) => t + (Number.isFinite(f(x)) ? (f(x) as number) : 0), 0);
   return (
     <div className="cartao sem-margem">

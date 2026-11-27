@@ -2,6 +2,7 @@
 // catálogo de MDF de referência e importação do CSV do MarcenPro.
 
 import { useMemo, useState } from 'react';
+import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao } from '../../dados';
 import { usePode, useUsuario } from '../../sessao';
@@ -57,7 +58,7 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
     () =>
       estoque.doEstoque
         .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!grupo || grupoDoMaterial(m) === grupo) && (!soBaixo || estoque.baixo(m)))
-        .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')),
+        .sort(maisRecentes),
     [estoque, busca, grupo, soBaixo],
   );
   const baixos = estoque.doEstoque.filter((m) => estoque.baixo(m)).length;
@@ -237,7 +238,6 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
   );
 }
 
-const maisRecentes = (a: Registro, b: Registro) => String(b.data ?? '').localeCompare(String(a.data ?? '')) || b.criado_em.localeCompare(a.criado_em);
 
 function FichaMaterial({ material, estoque }: { material: Registro; estoque: DadosEstoque }) {
   const podeMover = usePode('movimentacoes');
@@ -320,7 +320,7 @@ function Catalogo({ estoque }: { estoque: DadosEstoque }) {
   const espessuras = useMemo(() => [...new Set(estoque.catalogo.map((m) => m.espessura_mm).filter((x): x is number => typeof x === 'number'))].sort((a, b) => a - b), [estoque.catalogo]);
   const lista = estoque.catalogo
     .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!espessura || String(m.espessura_mm) === espessura))
-    .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+    .sort(maisRecentes);
   const editando = aberto ? estoque.material(aberto) : undefined;
   return (
     <>

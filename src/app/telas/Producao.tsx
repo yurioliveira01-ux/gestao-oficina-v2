@@ -1,4 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from 'react';
+import { maisRecentes } from '../ordem';
 import { ETAPAS_PRODUCAO, TIPOS_DESPESA_EXTRA } from '../../shared/opcoes';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
@@ -121,7 +122,7 @@ function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string
   const descrever = useDescricaoMovimentacao();
   const saidas = estoque.movimentacoes.lista
     .filter((m) => m.sentido === 'saida' && m.producao_id === producaoId)
-    .sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')) || b.criado_em.localeCompare(a.criado_em));
+    .sort(maisRecentes);
   const valor = (m: Registro) => (typeof m.custo_unitario === 'number' ? cents(Number(m.quantidade) * m.custo_unitario) : NaN);
   const total = saidas.reduce((t, m) => t + (Number.isFinite(valor(m)) ? valor(m) : 0), 0);
   const semCusto = saidas.filter((m) => !Number.isFinite(valor(m))).length;
@@ -234,7 +235,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   const podeMov = usePode('movimentacoes');
   const [erro, setErro] = useState<string | null>(null);
   const p = projeto.p;
-  const minhas = extras.lista.filter((x) => x.producao_id === p.id).sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')));
+  const minhas = extras.lista.filter((x) => x.producao_id === p.id).sort(maisRecentes);
   const nomeEquipe = (id: unknown) => equipes.lista.find((e) => e.id === id)?.nome as string | undefined;
   const o: Orcamento | undefined = projeto.o;
   const financas = calcularFinancas(projeto, minhas, nomeEquipe);
@@ -439,7 +440,10 @@ export function Producao() {
   if (aberto) return <Ficha key={aberto.p.id} projeto={aberto} hoje={hoje} />;
   const filtrados = lista.filter((x) => combina({ ...x.p, _c: x.cliente?.nome ?? '', _e: x.equipe?.nome ?? '' }, busca, ['nome_projeto', '_c', '_e', 'responsavel']));
   const andamento = filtrados.filter((x) => x.p.etapa !== 'Concluído');
-  const finalizados = filtrados.filter((x) => x.p.etapa === 'Concluído').sort((a, b) => String(b.p.data_conclusao ?? '').localeCompare(String(a.p.data_conclusao ?? '')));
+  // Agrupados pelo mês da conclusão (mais recente primeiro); dentro do mês, o mais recente criado/alterado primeiro.
+  const finalizados = filtrados
+    .filter((x) => x.p.etapa === 'Concluído')
+    .sort((a, b) => String(b.p.data_conclusao ?? '').slice(0, 7).localeCompare(String(a.p.data_conclusao ?? '').slice(0, 7)) || maisRecentes(a.p, b.p));
   const meses = new Map<string, Projeto[]>();
   for (const x of finalizados) {
     const m = String(x.p.data_conclusao ?? '').slice(0, 7);

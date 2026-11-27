@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import catalogo from '../../referencia/v84/web/catalogo.json';
-import { converterBackup, idV84 } from '../../src/regras/importacao';
+import { converterBackup, idV84, momentosDeOrdem } from '../../src/regras/importacao';
+import { newestFirst } from '../../referencia/v84/web/creation-order.mjs';
 import { backupSintetico } from '../backup-sintetico';
 
 const EQUIPES = [
@@ -77,6 +78,24 @@ describe('importador do v84', () => {
     for (const [t, linhas] of Object.entries(a.tabelas)) {
       expect((b.tabelas as Record<string, { id: unknown }[]>)[t]!.map((l) => l.id)).toEqual(linhas.map((l) => l.id));
       expect(linhas.every((l) => /^v84-[a-z]+-[0-9a-f]{20}$/.test(String(l.id)))).toBe(true);
+    }
+  });
+
+  it('a ordem "mais recente primeiro" dos importados é a mesma do v84', () => {
+    let semente = 11;
+    const r = () => ((semente = (semente * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let caso = 0; caso < 300; caso++) {
+      const n = 1 + Math.floor(r() * 30);
+      const registros = Array.from({ length: n }, (_, i) => ({
+        id: `r${i}`,
+        createdAt: r() < 0.4 ? new Date(Date.UTC(2026, Math.floor(r() * 11), 1 + Math.floor(r() * 27), Math.floor(r() * 24))).toISOString() : undefined,
+      }));
+      for (const maisNovoPrimeiro of [false, true]) {
+        const momentos = momentosDeOrdem(registros, (x) => x.createdAt, maisNovoPrimeiro, '2026-11-27');
+        const nossa = registros.map((x, i) => ({ id: x.id, m: momentos[i]! })).sort((a, b) => b.m.localeCompare(a.m)).map((x) => x.id);
+        const v84 = (newestFirst(registros, { legacyNewestFirst: maisNovoPrimeiro }) as { id: string }[]).map((x) => x.id);
+        expect(nossa, `caso ${caso}`).toEqual(v84);
+      }
     }
   });
 });

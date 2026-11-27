@@ -2,6 +2,7 @@
 // Administrador e vendas editam; almoxarifado vê. Manutenções e pós-vendas pendentes entram na agenda das equipes.
 
 import { useState } from 'react';
+import { maisRecentes } from '../ordem';
 import { TIPOS_POSVENDA } from '../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode } from '../sessao';
@@ -32,7 +33,7 @@ export function PosVenda() {
   const nomeEquipe = (id: unknown) => equipes.lista.find((e) => e.id === id)?.nome as string | undefined;
   const lista = registros.lista
     .filter((r) => (!tipo || r.tipo === tipo) && (!situacao || r.situacao === situacao) && combina({ ...r, _c: nomeCliente(r.cliente_id) }, busca, ['nome', 'descricao', '_c']))
-    .sort((a, b) => String(b.data ?? '').localeCompare(String(a.data ?? '')) || b.criado_em.localeCompare(a.criado_em));
+    .sort(maisRecentes);
   const aberto = consulta.get('id') ? registros.lista.find((r) => r.id === consulta.get('id')) : undefined;
   const pendentes = registros.lista.filter((r) => r.tipo !== 'Pesquisa de satisfação' && r.situacao === 'Pendente').length;
   return (

@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { maisRecentes } from '../ordem';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode } from '../sessao';
@@ -24,7 +25,7 @@ function Anotacoes({ briefing }: { briefing: Registro }) {
   const [ambiente, setAmbiente] = useState('');
   const [texto, setTexto] = useState('');
   const [erro, setErro] = useState<string | null>(null);
-  const minhas = notas.lista.filter((n) => n.briefing_id === briefing.id).sort((a, b) => String(b.postado_em).localeCompare(String(a.postado_em)));
+  const minhas = notas.lista.filter((n) => n.briefing_id === briefing.id).sort(maisRecentes);
   const grupos = new Map<string, { nome: string; notas: Registro[] }>();
   for (const n of minhas) {
     const chave = normalizarBusca(n.ambiente).trim() || '—';
@@ -137,7 +138,7 @@ export function Briefings() {
   const nomeCliente = (id: unknown) => (clientes.lista.find((c) => c.id === id)?.nome as string) ?? '';
   const lista = briefings.lista
     .filter((b) => combina({ ...b, _cliente: nomeCliente(b.cliente_id) }, busca, ['nome_projeto', '_cliente', 'ambientes']))
-    .sort((a, b) => b.criado_em.localeCompare(a.criado_em));
+    .sort(maisRecentes);
   const selecionado = briefings.lista.find((b) => b.id === aberto);
   return (
     <section className="pagina">

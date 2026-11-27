@@ -4,6 +4,7 @@
 // Almoxarifado: estoque baixo, lançamentos de hoje e projetos em produção.
 
 import { useState } from 'react';
+import { maisRecentes } from '../ordem';
 import type { UsuarioAtual } from '../../shared/api';
 import { NOME_PERFIL } from '../../shared/opcoes';
 import { useConexao, useTabela } from '../dados';
@@ -34,7 +35,7 @@ function Numero({ valor, rotulo, href, alerta }: { valor: string | number; rotul
 
 function EstoqueBaixo({ limite = 8 }: { limite?: number }) {
   const estoque = useEstoque();
-  const baixos = estoque.doEstoque.filter((m) => estoque.baixo(m)).sort((a, b) => estoque.saldoDe(a.id) - estoque.saldoDe(b.id));
+  const baixos = estoque.doEstoque.filter((m) => estoque.baixo(m)).sort(maisRecentes);
   return (
     <div className="cartao">
       <div className="barra-titulo">
@@ -69,7 +70,7 @@ function PainelAlmoxarifado() {
   const producao = useTabela('producao');
   const hoje = hojeEmSaoPaulo();
   const deHoje = estoque.movimentacoes.lista.filter((m) => m.data === hoje);
-  const emProducao = producao.lista.filter((p) => p.etapa !== 'Concluído').sort((a, b) => String(a.nome_projeto).localeCompare(String(b.nome_projeto), 'pt-BR'));
+  const emProducao = producao.lista.filter((p) => p.etapa !== 'Concluído').sort(maisRecentes);
   return (
     <>
       <div className="numeros">
