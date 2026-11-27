@@ -72,16 +72,23 @@ npm test              # fórmulas do v84 + servidor (banco, permissões, conflit
 node tests/navegador/roteiro.cjs /tmp/fotos   # com npm run dev rodando
 ```
 
+## Versão publicada
+
+https://gestao-oficina.oficina-moveis.workers.dev, protegida pelo Cloudflare Access
+(equipe `oficina-moveis`, login por código no e-mail, grupo "Equipe Oficina", sessão de 30 dias).
+
 ## Publicar na Cloudflare (primeira vez)
 
-1. Conta no e-mail da empresa, com verificação em duas etapas e o plano Workers Paid (US$ 5/mês).
+1. Conta com verificação em duas etapas. O plano gratuito atende; o Workers Paid (US$ 5/mês) amplia a volta no tempo do banco para 30 dias.
 2. Criar o banco e o armazenamento:
    ```bash
    npx wrangler d1 create oficina            # copie o database_id para wrangler.jsonc
    npx wrangler r2 bucket create oficina-arquivos
    ```
-3. Em `wrangler.jsonc`, preencher `ADMINS_INICIAIS` (e-mails do Yuri, Marcelo e Emilly).
-4. Publicar: `npm run publicar` (build, migrações do banco e envio do Worker).
+3. Guardar os e-mails dos administradores iniciais: `npx wrangler secret put ADMINS_INICIAIS`
+   (separados por vírgula; valem só no primeiro acesso, com a tabela de usuários vazia).
+4. Publicar: `npm run publicar` (build, migrações do banco e envio do Worker com o app embutido;
+   ver `scripts/publicar.mjs`).
 5. Zero Trust (painel da Cloudflare):
    - escolher o nome da equipe (vira `ACCESS_EQUIPE`) e o plano Free;
    - métodos de login: "One-time PIN" e, se quiser, Google;
@@ -99,4 +106,4 @@ usuários; só o grupo do Access deixa de ser atualizado sozinho.
 
 - Toda segunda-feira às 3h (São Paulo) uma cópia completa vai para o R2 (`backups/`), com download
   pela tela Lixeira e backup.
-- O D1 permite voltar o banco a qualquer minuto dos últimos 30 dias (`wrangler d1 time-travel`).
+- O D1 permite voltar o banco a qualquer minuto dos últimos 7 dias no plano gratuito (30 dias no Workers Paid) com `wrangler d1 time-travel`.

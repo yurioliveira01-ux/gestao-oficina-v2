@@ -16,7 +16,7 @@ function Backup() {
   return (
     <div className="cartao">
       <h2>Backup</h2>
-      <p>Uma cópia completa da base é guardada toda segunda-feira às 3h. O banco também pode voltar a qualquer minuto dos últimos 30 dias.</p>
+      <p>Uma cópia completa da base é guardada toda segunda-feira às 3h. O banco também pode voltar a qualquer minuto dos últimos 7 dias.</p>
       <a className="botao primario" href="/api/backup" download>
         <Icone nome="baixar" tamanho={16} /> Baixar a base completa agora
       </a>

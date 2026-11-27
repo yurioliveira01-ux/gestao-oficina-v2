@@ -17,7 +17,7 @@ type Sessao =
   | { estado: 'entrar' }
   | { estado: 'sem_acesso'; email?: string; mensagem: string }
   | { estado: 'erro'; mensagem: string }
-  | { estado: 'pronto'; usuario: UsuarioAtual; modo: RespostaEu['modo'] };
+  | { estado: 'pronto'; usuario: UsuarioAtual; modo: RespostaEu['modo']; sincroniaAccess: boolean };
 
 // ------------------------------------------------------------ rotas (#/tela)
 
@@ -37,7 +37,7 @@ export function App() {
   useEffect(() => {
     api<RespostaEu>('GET', '/api/eu')
       .then((r) => {
-        setSessao({ estado: 'pronto', usuario: r.usuario, modo: r.modo });
+        setSessao({ estado: 'pronto', usuario: r.usuario, modo: r.modo, sincroniaAccess: r.sincroniaAccess });
         dados.iniciar();
       })
       .catch((e) => {
@@ -69,7 +69,7 @@ export function App() {
         </button>
       </TelaCentral>
     );
-  return <Estrutura usuario={sessao.usuario} modo={sessao.modo} />;
+  return <Estrutura usuario={sessao.usuario} modo={sessao.modo} sincroniaAccess={sessao.sincroniaAccess} />;
 }
 
 function TelaCentral({ titulo, children }: { titulo: string; children?: ReactNode }) {
@@ -141,7 +141,7 @@ const PRINCIPAIS_CELULAR: Partial<Record<UsuarioAtual['perfil'], IdTela[]>> = {
   almoxarifado: ['entrada-saida', 'estoque', 'producao', 'clientes'],
 };
 
-function Estrutura({ usuario, modo }: { usuario: UsuarioAtual; modo: RespostaEu['modo'] }) {
+function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; modo: RespostaEu['modo']; sincroniaAccess: boolean }) {
   const rota = useSyncExternalStore(assinarRota, lerRota);
   const [menuAberto, setMenuAberto] = useState(false);
   const telas = telasDoPerfil(usuario.perfil);
@@ -196,7 +196,7 @@ function Estrutura({ usuario, modo }: { usuario: UsuarioAtual; modo: RespostaEu[
         </nav>
         {menuAberto && <div className="sombra so-celular" onClick={() => setMenuAberto(false)} />}
         <main className="conteudo" id="conteudo">
-          <Tela id={atual} usuario={usuario} />
+          <Tela id={atual} usuario={usuario} avisoAccess={modo === 'producao' && !sincroniaAccess} />
         </main>
       </div>
       <nav className="barra-inferior so-celular" aria-label="Atalhos">
@@ -218,12 +218,12 @@ function Estrutura({ usuario, modo }: { usuario: UsuarioAtual; modo: RespostaEu[
   );
 }
 
-function Tela({ id, usuario }: { id: IdTela; usuario: UsuarioAtual }) {
+function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual; avisoAccess: boolean }) {
   switch (id) {
     case 'painel':
       return <Painel usuario={usuario} />;
     case 'usuarios':
-      return <Usuarios usuario={usuario} />;
+      return <Usuarios usuario={usuario} avisoAccess={avisoAccess} />;
     case 'configuracoes':
       return <Configuracoes />;
     case 'historico':

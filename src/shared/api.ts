@@ -15,6 +15,8 @@ export interface UsuarioAtual {
 export interface RespostaEu {
   usuario: UsuarioAtual;
   modo: 'producao' | 'dev' | 'teste';
+  /** O grupo de login do Access acompanha a tela Usuários sozinho (precisa do segredo CF_API_TOKEN). */
+  sincroniaAccess: boolean;
 }
 
 export interface RespostaLista {

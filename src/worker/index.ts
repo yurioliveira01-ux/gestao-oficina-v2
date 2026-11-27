@@ -48,7 +48,13 @@ async function corpo(c: Context<AppEnv>): Promise<Record<string, unknown>> {
 
 // ---------------------------------------------------------------- sessão
 
-app.get('/api/eu', (c) => c.json({ usuario: c.get('usuario'), modo: c.env.MODO } satisfies RespostaEu));
+app.get('/api/eu', (c) =>
+  c.json({
+    usuario: c.get('usuario'),
+    modo: c.env.MODO,
+    sincroniaAccess: Boolean(c.env.CF_API_TOKEN && c.env.CF_CONTA_ID && c.env.ACCESS_GRUPO_ID),
+  } satisfies RespostaEu),
+);
 
 // ---------------------------------------------------------------- tempo real
 

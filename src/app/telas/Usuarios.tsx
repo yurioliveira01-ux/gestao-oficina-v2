@@ -107,7 +107,7 @@ function EditarUsuario({ registro, eu, aoFechar }: { registro: Registro; eu: Usu
   );
 }
 
-export function Usuarios({ usuario }: { usuario: UsuarioAtual }) {
+export function Usuarios({ usuario, avisoAccess }: { usuario: UsuarioAtual; avisoAccess: boolean }) {
   const usuarios = useTabela('usuarios');
   const [aberto, setAberto] = useState<string | null>(null);
   const lista = [...usuarios.lista].sort((a, b) => Number(b.ativo) - Number(a.ativo) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
@@ -116,6 +116,12 @@ export function Usuarios({ usuario }: { usuario: UsuarioAtual }) {
     <section className="pagina">
       <h1>Usuários</h1>
       <p className="lead">Só e-mails cadastrados aqui entram no sistema. Desativar corta o acesso na hora.</p>
+      {avisoAccess && (
+        <p className="aviso-colega">
+          Ao cadastrar alguém novo, inclua o e-mail também no grupo "Equipe Oficina" do Cloudflare Zero Trust (Acesso → Grupos de acesso).
+          Isso fica automático quando o segredo CF_API_TOKEN for configurado no Worker.
+        </p>
+      )}
       {usuarios.erro && <p className="erro">{usuarios.erro}</p>}
       <div className="cartao sem-margem">
         <table className="tabela">

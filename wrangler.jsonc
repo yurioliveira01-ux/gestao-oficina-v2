@@ -8,6 +8,9 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Só o endereço principal (protegido pelo Access); sem endereços de prévia por versão.
+  "workers_dev": true,
+  "preview_urls": false,
 
   // O app (React) é servido como arquivos estáticos; só /api/* passa pelo Worker.
   "assets": {
@@ -35,15 +38,16 @@
   "vars": {
     "MODO": "producao",
     // Nome da equipe no Cloudflare Access (o "xxx" de xxx.cloudflareaccess.com).
-    "ACCESS_EQUIPE": "",
+    "ACCESS_EQUIPE": "oficina-moveis",
     // Código AUD da aplicação no Access.
-    "ACCESS_AUD": "",
+    "ACCESS_AUD": "8763555fbca9a8accdbd6d1bf0f228ac28b03dec8fe766edea08675a00276cea",
     // Conta e grupo do Access mantidos em sincronia com a página Usuários.
     "CF_CONTA_ID": "8f22defae2029a3bb225b81a99fa4642",
-    "ACCESS_GRUPO_ID": ""
+    "ACCESS_GRUPO_ID": "5d7efab2-6f42-4fcd-891d-5c19ce808a2e"
   },
 
   // Cópia semanal da base: segunda-feira 06:00 UTC (03:00 em São Paulo).
+  // No plano gratuito, o D1 volta no tempo até 7 dias; as cópias semanais cobrem o resto.
   "triggers": { "crons": ["0 6 * * 1"] },
 
   "observability": { "enabled": true }
