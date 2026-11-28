@@ -455,3 +455,4 @@ tfoot th:first-child { text-align: left; }
 .conferencia-ok { color: var(--ok); font-weight: 600; }
 .conferencia-falha { color: var(--erro); font-weight: 600; }
 .lista-avisos li { margin: 6px 0; }
+.escolha-equipe label { flex: 1 1 90px; justify-content: center; font-weight: 600; }

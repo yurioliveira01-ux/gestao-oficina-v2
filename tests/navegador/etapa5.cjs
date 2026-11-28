@@ -102,11 +102,18 @@ const RODADA = String(Date.now()).slice(-5);
     await mat.getByText('Uso geral').click();
   }
   await mat.getByLabel('Motivo').fill('Montagem da cozinha');
+  // Sem equipe a saída não vai; com a equipe escolhida, vai.
+  if (!(await mat.locator('.escolha-equipe label.marcado').count())) {
+    await mat.getByRole('button', { name: 'Confirmar saída' }).click();
+    await mat.getByText('Escolha a equipe que retirou o material.').waitFor();
+    ok('saída sem equipe é recusada');
+  }
+  await mat.locator('.escolha-equipe label', { hasText: 'W&D' }).click();
   const quem = await mat.getByLabel('Quem retirou').locator('option').count();
   if (quem > 1) await mat.getByLabel('Quem retirou').selectOption({ index: 1 });
   await foto(mat, '07-celular-saida');
   await mat.getByRole('button', { name: 'Confirmar saída' }).click();
-  await mat.getByText(/Saída registrada: 2 par .*Saldo: 4 par\./).waitFor();
+  await mat.getByText(/Saída registrada: 2 par .* · equipe W&D · .*Saldo: 4 par\./).waitFor();
   ok('saída registrada' + (projeto ? ` para ${projeto}` : ' (uso geral)') + ': saldo 4 par');
   await mat.getByRole('button', { name: '← Voltar' }).click();
   await mat.locator('.lista-movimentos li', { hasText: cor }).first().waitFor();

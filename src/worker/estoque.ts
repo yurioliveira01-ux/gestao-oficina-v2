@@ -48,7 +48,7 @@ registrarGancho('movimentacoes', {
       if (material.catalogo) throw new ErroApi(422, 'campo_invalido', 'Materiais do catálogo de referência não têm saldo.', { campo: 'material_id' });
       if (material.excluido_em && acao === 'criar') throw new ErroApi(422, 'campo_invalido', 'Este material está na lixeira.', { campo: 'material_id' });
       if (r.sentido === 'saida') {
-        // Saída: não tem nota; uso geral ou para um projeto; a equipe vem de quem retirou.
+        // Saída: não tem nota; uso geral ou para um projeto; sempre com a equipe que retirou.
         if (atual?.sentido !== 'saida' || 'fornecedor' in dados) dados.fornecedor = null;
         if (atual?.sentido !== 'saida' || 'nota_numero' in dados) dados.nota_numero = null;
         const destino = r.destino ?? 'geral';
@@ -58,11 +58,19 @@ registrarGancho('movimentacoes', {
           const projeto = await ctx.env.DB.prepare('SELECT etapa FROM producao WHERE id = ? AND excluido_em IS NULL').bind(r.producao_id).first();
           if (!projeto) throw new ErroApi(422, 'campo_invalido', 'Projeto não encontrado na produção.', { campo: 'producao_id' });
         } else if (r.producao_id) dados.producao_id = null;
-        if (r.integrante_id && ('integrante_id' in dados || !r.equipe_id)) {
+        if (r.integrante_id && ('integrante_id' in dados || 'equipe_id' in dados || !r.equipe_id)) {
           const integrante = await ctx.env.DB.prepare('SELECT equipe_id FROM integrantes WHERE id = ?').bind(r.integrante_id).first<{ equipe_id: string }>();
           if (!integrante) throw new ErroApi(422, 'campo_invalido', 'Integrante não encontrado.', { campo: 'integrante_id' });
-          if (!('equipe_id' in dados)) dados.equipe_id = integrante.equipe_id;
+          // Sem equipe informada, vale a equipe de quem retirou; com equipe, a pessoa tem de ser dela.
+          if (!dados.equipe_id) dados.equipe_id = integrante.equipe_id;
+          else if (dados.equipe_id !== integrante.equipe_id)
+            throw new ErroApi(422, 'campo_invalido', 'Quem retirou não é da equipe escolhida.', { campo: 'integrante_id' });
         }
+        // A equipe é obrigatória em toda saída nova (projeto ou uso geral). Saídas antigas sem equipe
+        // continuam editáveis, mas não dá para apagar a equipe de uma saída.
+        const equipe = 'equipe_id' in dados ? dados.equipe_id : r.equipe_id;
+        if (!equipe && (acao === 'criar' || 'equipe_id' in dados || atual?.sentido !== 'saida'))
+          throw new ErroApi(422, 'campo_invalido', 'Informe a equipe que retirou o material.', { campo: 'equipe_id' });
         // O custo da saída é o custo cadastrado do material (o almoxarifado não vê nem informa valores).
         if (acao === 'criar' && dados.custo_unitario == null) dados.custo_unitario = material.custo_unitario ?? null;
       } else if (acao === 'criar' || 'sentido' in dados) {

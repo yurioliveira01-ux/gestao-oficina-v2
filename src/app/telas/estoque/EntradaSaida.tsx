@@ -326,6 +326,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const [material, setMaterial] = useState<string | null>(inicial);
   const [quantidade, setQuantidade] = useState('');
   const [quem, setQuem] = useState('');
+  const [equipe, setEquipe] = useState('');
   const [destino, setDestino] = useState<'geral' | 'projeto'>(projetoInicial ? 'projeto' : 'geral');
   const [projeto, setProjeto] = useState(projetoInicial ?? '');
   const [motivo, setMotivo] = useState('');
@@ -335,8 +336,9 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const saldo = material ? estoque.saldoDe(material) : 0;
   const q = numeroDe(quantidade);
   const nomeEquipe = (id: unknown) => equipes.lista.find((e) => e.id === id)?.nome as string | undefined;
+  const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   const ativos = integrantes.lista
-    .filter((i) => i.ativo !== false)
+    .filter((i) => i.ativo !== false && (!equipe || i.equipe_id === equipe))
     .sort((a, b) => String(nomeEquipe(a.equipe_id) ?? '').localeCompare(String(nomeEquipe(b.equipe_id) ?? '')) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === projeto).sort((a, b) => String(a.nome_projeto).localeCompare(String(b.nome_projeto), 'pt-BR'));
   return (
@@ -347,6 +349,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
         if (!material) return setErro('Escolha o material.');
         if (!(q > 0)) return setErro('Informe uma quantidade maior que zero.');
         if (q > saldo + 1e-9) return setErro(`Saldo insuficiente: há ${qtd(saldo, m?.unidade)} no estoque.`);
+        if (!equipe) return setErro('Escolha a equipe que retirou o material.');
         if (destino === 'projeto' && !projeto) return setErro('Escolha o projeto que vai receber o material.');
         setErro(null);
         setEnviando(true);
@@ -356,6 +359,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
             sentido: 'saida',
             quantidade: q,
             data: hojeEmSaoPaulo(),
+            equipe_id: equipe,
             integrante_id: quem || null,
             destino,
             producao_id: destino === 'projeto' ? projeto : null,
@@ -363,7 +367,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
           });
           const p = producao.lista.find((x) => x.id === projeto);
           aoGravar(
-            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'}${destino === 'projeto' && p ? ` para ${p.nome_projeto}` : ''}. Saldo: ${qtd(saldo - q, m?.unidade)}.`,
+            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} · equipe ${nomeEquipe(equipe) ?? ''} · ${destino === 'projeto' && p ? `projeto ${p.nome_projeto}` : 'uso geral'}. Saldo: ${qtd(saldo - q, m?.unidade)}.`,
           );
           setMaterial(null);
           setQuantidade('');
@@ -383,18 +387,47 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
           <input inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0" />
           {m && <span className="campo-ajuda">Saldo: {qtd(saldo, m.unidade)}</span>}
         </label>
+      </div>
+      <fieldset className="escolha-destino escolha-equipe">
+        <legend>
+          Equipe que retirou <span className="obrigatorio">*</span>
+        </legend>
+        {equipesAtivas.map((x) => (
+          <label key={x.id} className={equipe === x.id ? 'marcado' : ''}>
+            <input
+              type="radio"
+              name="equipe"
+              checked={equipe === x.id}
+              onChange={() => {
+                setEquipe(x.id);
+                setErro(null);
+                if (quem && integrantes.lista.find((i) => i.id === quem)?.equipe_id !== x.id) setQuem('');
+              }}
+            />
+            {x.nome as string}
+          </label>
+        ))}
+      </fieldset>
+      <div className="grade-campos">
         <label className="campo">
           <span className="campo-rotulo">Quem retirou</span>
-          <select value={quem} onChange={(e) => setQuem(e.target.value)}>
+          <select
+            value={quem}
+            onChange={(e) => {
+              setQuem(e.target.value);
+              const i = integrantes.lista.find((x) => x.id === e.target.value);
+              if (i?.equipe_id) setEquipe(String(i.equipe_id));
+            }}
+          >
             <option value="">—</option>
             {ativos.map((i) => (
               <option key={i.id} value={i.id}>
                 {i.nome as string}
-                {nomeEquipe(i.equipe_id) ? ` · ${nomeEquipe(i.equipe_id)}` : ''}
+                {!equipe && nomeEquipe(i.equipe_id) ? ` · ${nomeEquipe(i.equipe_id)}` : ''}
               </option>
             ))}
           </select>
-          {!ativos.length && <span className="campo-ajuda">Cadastre os integrantes em Configurações → Equipes.</span>}
+          <span className="campo-ajuda">Opcional. {integrantes.lista.length ? '' : 'Cadastre os integrantes em Configurações → Equipes.'}</span>
         </label>
       </div>
       <fieldset className="escolha-destino">
@@ -414,7 +447,14 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
             <span className="campo-rotulo">
               Projeto <span className="obrigatorio">*</span>
             </span>
-            <select value={projeto} onChange={(e) => setProjeto(e.target.value)}>
+            <select
+              value={projeto}
+              onChange={(e) => {
+                setProjeto(e.target.value);
+                const p = producao.lista.find((x) => x.id === e.target.value);
+                if (!equipe && p?.equipe_id) setEquipe(String(p.equipe_id));
+              }}
+            >
               <option value="">Selecione</option>
               {projetos.map((p) => (
                 <option key={p.id} value={p.id}>

@@ -17,7 +17,7 @@ const mover = (email: string, dados: Record<string, unknown>) => chamar(email, '
 const entrada = (email: string, material_id: string, quantidade: number, extra: Record<string, unknown> = {}) =>
   mover(email, { material_id, sentido: 'entrada', quantidade, ...extra });
 const saida = (email: string, material_id: string, quantidade: number, extra: Record<string, unknown> = {}) =>
-  mover(email, { material_id, sentido: 'saida', quantidade, ...extra });
+  mover(email, { material_id, sentido: 'saida', quantidade, equipe_id: 'equipe-wd', ...extra });
 
 async function saldo(id: string) {
   const r = await env.DB.prepare(
@@ -137,6 +137,29 @@ describe('regras das entradas e saídas', () => {
     const paraProjeto = await saida(MATHEUS, m, 1, { destino: 'projeto', producao_id: producao.id });
     expect(paraProjeto.status).toBe(201);
     expect(paraProjeto.corpo.registro.producao_id).toBe(producao.id);
+  });
+
+  it('toda saída nova exige a equipe que retirou, também no uso geral', async () => {
+    const m = await material();
+    await entrada(YURI, m, 10);
+    const sem = await mover(MATHEUS, { material_id: m, sentido: 'saida', quantidade: 1, destino: 'geral' });
+    expect(sem.status).toBe(422);
+    expect(sem.corpo.campo).toBe('equipe_id');
+    const geral = await saida(MATHEUS, m, 1, { destino: 'geral', equipe_id: 'equipe-r' });
+    expect(geral.status).toBe(201);
+    expect(geral.corpo.registro).toMatchObject({ equipe_id: 'equipe-r', destino: 'geral' });
+    // Sem equipe, mas com quem retirou: vale a equipe da pessoa.
+    const w = (await chamar(YURI, 'POST', '/api/t/integrantes', { dados: { equipe_id: 'equipe-wd', nome: 'Integrante W', ativo: true } })).corpo.registro;
+    const pela = await mover(MATHEUS, { material_id: m, sentido: 'saida', quantidade: 1, integrante_id: w.id });
+    expect(pela.status).toBe(201);
+    expect(pela.corpo.registro.equipe_id).toBe('equipe-wd');
+    // Pessoa de outra equipe: recusa.
+    const errada = await saida(MATHEUS, m, 1, { equipe_id: 'equipe-r', integrante_id: w.id });
+    expect(errada.status).toBe(422);
+    expect(errada.corpo.campo).toBe('integrante_id');
+    // Não dá para apagar a equipe de uma saída.
+    const r = geral.corpo.registro;
+    expect((await chamar(YURI, 'PATCH', `/api/t/movimentacoes/${r.id}`, { versao: r.versao, dados: { equipe_id: null } })).status).toBe(422);
   });
 
   it('entrada limpa os campos de saída', async () => {
