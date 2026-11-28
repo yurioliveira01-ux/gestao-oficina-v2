@@ -64,7 +64,7 @@ src/app/               app (React), instalável na tela inicial do celular
 referencia/v84/        código-fonte do v84, só para consulta e testes comparativos
 tests/regras/          comparação com o v84 (centavo por centavo)
 tests/servidor/        API, permissões, conflitos, lixeira e tempo real no simulador da Cloudflare
-tests/navegador/       roteiros no navegador por etapa (roteiro.cjs e etapa2…etapa7.cjs)
+tests/navegador/       roteiros no navegador por etapa (roteiro.cjs, etapa2…etapa7.cjs e duplicar.cjs)
 ```
 
 ## Rodar no computador

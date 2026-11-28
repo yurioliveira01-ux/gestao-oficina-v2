@@ -65,7 +65,7 @@ function exigirLeitura(ctx: Contexto, tabela: NomeTabela) {
     throw new ErroApi(403, 'sem_permissao', `O seu perfil não tem acesso a ${TABELAS[tabela].rotulo}.`);
 }
 
-function exigirGravacao(ctx: Contexto, tabela: NomeTabela) {
+export function exigirGravacao(ctx: Contexto, tabela: NomeTabela) {
   if (!camposGravaveis(ctx.usuario.perfil, tabela).length)
     throw new ErroApi(403, 'sem_permissao', `O seu perfil não pode alterar ${TABELAS[tabela].rotulo}.`);
 }
@@ -266,6 +266,21 @@ function publicar(ctx: Contexto, tabela: NomeTabela, acao: Acao, resultado: Resu
   ctx.esperar(sala.avisar(porPerfil).catch((e) => console.error('tempo real', e)));
 }
 
+/**
+ * Avisos de várias criações de uma vez (ex.: duplicar um orçamento): um único recado à sala,
+ * com um aviso por registro, e a lista já filtrada para quem pediu (para aplicar na tela na hora).
+ */
+export function publicarVarios(ctx: Contexto, mudancas: { tabela: NomeTabela; registro: Registro; seq: number }[]): AvisoMudanca[] {
+  const aviso = (perfil: (typeof PERFIS)[number], m: (typeof mudancas)[number]): AvisoMudanca =>
+    podeLer(perfil, m.tabela)
+      ? { seq: m.seq, tabela: m.tabela, id: m.registro.id, acao: 'criar', versao: m.registro.versao, registro: filtrarRegistro(perfil, m.tabela, m.registro) }
+      : { seq: m.seq };
+  const porPerfil = Object.fromEntries(PERFIS.map((perfil) => [perfil, mudancas.map((m) => aviso(perfil, m))])) as Record<(typeof PERFIS)[number], AvisoMudanca[]>;
+  const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
+  ctx.esperar(sala.avisarVarios(porPerfil).catch((e) => console.error('tempo real', e)));
+  return porPerfil[ctx.usuario.perfil];
+}
+
 function depoisDeGravar(ctx: Contexto, tabela: NomeTabela, acao: Acao, resultado: Resultado, anterior: Registro | null, id: string) {
   publicar(ctx, tabela, acao, resultado, id);
   ganchos[tabela]?.depois?.(ctx, acao, resultado.registro, anterior);
@@ -420,8 +435,30 @@ function literal(v: string | number | null): string {
  */
 export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: Record<string, unknown>[], origem = 'importação') {
   if (!linhas.length) return { inseridos: 0, seq: 0, ids: [] as string[] };
+  const { grupos, ids } = comandosDeInsercao(ctx, tabela, linhas, origem, agora());
+  let ultimo = 0;
+  // Até 5 grupos por chamada ao banco; cada chamada é uma transação (tudo ou nada).
+  for (let i = 0; i < grupos.length; i += 5) {
+    let resultados: D1Result[];
+    try {
+      resultados = await ctx.env.DB.batch(grupos.slice(i, i + 5).flat());
+    } catch (e) {
+      throw erroDoBanco(e) ?? e;
+    }
+    for (const r of resultados) for (const linha of (r.results ?? []) as { id?: number }[]) ultimo = Math.max(ultimo, linha.id ?? 0);
+  }
+  const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
+  ctx.esperar(sala.recarregar([tabela], ultimo).catch(() => 0));
+  return { inseridos: ids.length, seq: ultimo, ids };
+}
+
+/**
+ * Comandos de uma inserção em lote, sem executar: grupos de [INSERT das linhas, INSERT no histórico].
+ * O comando do histórico devolve (RETURNING) o número de cada mudança e o registro a que ela se refere.
+ * Os valores passam pela mesma validação da gravação normal (paraBanco).
+ */
+export function comandosDeInsercao(ctx: Contexto, tabela: NomeTabela, linhas: Record<string, unknown>[], origem: string, momento: string) {
   const def = TABELAS[tabela] as DefTabela;
-  const momento = agora();
   const preparadas = linhas.map((l) => {
     const id = typeof l.id === 'string' && ID_VALIDO.test(l.id) ? l.id : crypto.randomUUID();
     const criadoEm = typeof l.criado_em === 'string' && Number.isFinite(Date.parse(l.criado_em)) ? new Date(l.criado_em).toISOString() : momento;
@@ -439,49 +476,35 @@ export async function inserirEmLote(ctx: Contexto, tabela: NomeTabela, linhas: R
   const foto = fotoSql(tabela);
   const usuario = literal(ctx.usuario.id);
   // Grupos de até 60 linhas e ~60 KB de SQL (o D1 aceita comandos de até 100 KB).
-  const grupos: (typeof preparadas)[] = [];
-  let grupo: typeof preparadas = [];
+  const lotes: (typeof preparadas)[] = [];
+  let lote: typeof preparadas = [];
   let tamanho = 0;
   for (const p of preparadas) {
     const t = JSON.stringify(p.valores).length + 120;
-    if (grupo.length && (grupo.length >= 60 || tamanho + t > 60_000)) {
-      grupos.push(grupo);
-      grupo = [];
+    if (lote.length && (lote.length >= 60 || tamanho + t > 60_000)) {
+      lotes.push(lote);
+      lote = [];
       tamanho = 0;
     }
-    grupo.push(p);
+    lote.push(p);
     tamanho += t;
   }
-  if (grupo.length) grupos.push(grupo);
-  let ultimo = 0;
-  // Até 5 grupos por chamada ao banco; cada chamada é uma transação (tudo ou nada).
-  for (let i = 0; i < grupos.length; i += 5) {
-    const comandos: D1PreparedStatement[] = [];
-    for (const g of grupos.slice(i, i + 5)) {
-      const valores = g
-        .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(p.alteradoEm), usuario, literal(p.excluidoEm), ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
-        .join(',\n');
-      comandos.push(
-        ctx.env.DB.prepare(
-          `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por, excluido_em${nomes.map((n) => ', ' + n).join('')}) VALUES ${valores}`,
-        ),
-        ctx.env.DB.prepare(
-          `INSERT INTO historico (tabela, registro_id, acao, versao, usuario_id, usuario_nome, em, campos, antes, depois)
-           SELECT ?, id, 'criar', 1, ?, ?, ?, ?, NULL, ${tabela === 'v84_originais' ? 'NULL' : foto} FROM ${tabela} WHERE id IN (${g.map((p) => literal(p.id)).join(', ')}) RETURNING id`,
-        ).bind(tabela, ctx.usuario.id, `${ctx.usuario.nome} (${origem})`, momento, JSON.stringify(nomes)),
-      );
-    }
-    let resultados: D1Result[];
-    try {
-      resultados = await ctx.env.DB.batch(comandos);
-    } catch (e) {
-      throw erroDoBanco(e) ?? e;
-    }
-    for (const r of resultados) for (const linha of (r.results ?? []) as { id?: number }[]) ultimo = Math.max(ultimo, linha.id ?? 0);
-  }
-  const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
-  ctx.esperar(sala.recarregar([tabela], ultimo).catch(() => 0));
-  return { inseridos: preparadas.length, seq: ultimo, ids: preparadas.map((p) => p.id) };
+  if (lote.length) lotes.push(lote);
+  const grupos = lotes.map((g) => {
+    const valores = g
+      .map((p) => `(${[literal(p.id), '1', literal(p.criadoEm), usuario, literal(p.alteradoEm), usuario, literal(p.excluidoEm), ...nomes.map((n) => literal(p.valores[n] ?? null))].join(', ')})`)
+      .join(',\n');
+    return [
+      ctx.env.DB.prepare(
+        `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por, excluido_em${nomes.map((n) => ', ' + n).join('')}) VALUES ${valores}`,
+      ),
+      ctx.env.DB.prepare(
+        `INSERT INTO historico (tabela, registro_id, acao, versao, usuario_id, usuario_nome, em, campos, antes, depois)
+         SELECT ?, id, 'criar', 1, ?, ?, ?, ?, NULL, ${tabela === 'v84_originais' ? 'NULL' : foto} FROM ${tabela} WHERE id IN (${g.map((p) => literal(p.id)).join(', ')}) RETURNING id, registro_id`,
+      ).bind(tabela, ctx.usuario.id, `${ctx.usuario.nome} (${origem})`, momento, JSON.stringify(nomes)),
+    ];
+  });
+  return { grupos, ids: preparadas.map((p) => p.id) };
 }
 
 /**

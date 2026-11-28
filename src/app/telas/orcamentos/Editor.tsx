@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { OriginalV84 } from '../../componentes/OriginalV84';
 import { dados, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
@@ -10,6 +10,7 @@ import { abrirOrcamento } from './Carteira';
 import { AbaAmbientes, AbaDespesas } from './Ambientes';
 import { AbaPagamento } from './Pagamento';
 import { AbaAprovacao } from './Aprovacao';
+import { DuplicarOrcamento } from './Duplicar';
 
 const ABAS = [
   { id: 'resumo', nome: 'Resumo' },
@@ -186,6 +187,8 @@ export function EditorOrcamento({ id }: { id: string }) {
   const hash = useSyncExternalStore(assinar, () => location.hash);
   const aba = new URLSearchParams(hash.split('?')[1] ?? '').get('aba') ?? 'resumo';
   const o = lista.find((x) => x.orcamento.id === id);
+  const pode = usePode('orcamentos');
+  const [duplicando, setDuplicando] = useState(false);
   if (!o) return <section className="pagina">{carregado ? <p>Orçamento não encontrado (pode estar na lixeira).</p> : <p>Carregando…</p>}</section>;
   return (
     <section className="pagina">
@@ -195,9 +198,17 @@ export function EditorOrcamento({ id }: { id: string }) {
         </button>
       </p>
       <h1>{tituloOrcamento(o.orcamento)}</h1>
-      <p className="lead">
-        {situacaoMostrada(o)} · Total {o.calc.resultado.error ? '—' : reais(o.calc.resultado.sale)}
-      </p>
+      <div className="barra-titulo">
+        <p className="lead">
+          {situacaoMostrada(o)} · Total {o.calc.resultado.error ? '—' : reais(o.calc.resultado.sale)}
+        </p>
+        {pode.gravar && !duplicando && (
+          <button className="secundario" onClick={() => setDuplicando(true)}>
+            Duplicar orçamento
+          </button>
+        )}
+      </div>
+      {duplicando && <DuplicarOrcamento o={o} aoFechar={() => setDuplicando(false)} />}
       <div className="abas" role="tablist">
         {ABAS.map((a) => (
           <a key={a.id} role="tab" aria-selected={a.id === aba} href={`#/orcamentos?id=${id}&aba=${a.id}`}>

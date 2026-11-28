@@ -9,6 +9,7 @@ import { itemTotal, normalizeName } from '../../../regras/nucleo/precificacao';
 import { estimatedMaterialCosts, materialCategory, materialLabels } from '../../../regras/nucleo/custos';
 import type { Orcamento } from './dados';
 import { Linhas } from './Editor';
+import { DuplicarAmbiente } from './Duplicar';
 
 const UNIDADE_PADRAO: Record<string, string> = { Materiais: 'unidade', 'Mão de obra': 'hora', Despesas: 'serviço' };
 const numero = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
@@ -184,6 +185,7 @@ export function AbaAmbientes({ o }: { o: Orcamento }) {
   const [novo, setNovo] = useState('');
   const [catalogo, setCatalogo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  const [duplicando, setDuplicando] = useState<string | null>(null);
   const semAmbiente = o.itens.filter((i) => i.tipo !== 'Despesas' && (!i.ambiente_id || !o.ambientes.some((a) => a.id === i.ambiente_id)));
   const atual = o.ambientes.find((a) => a.id === ativo) ?? (ativo === 'gerais' ? null : o.ambientes[0]);
   const idAtual = atual?.id ?? null;
@@ -258,6 +260,16 @@ export function AbaAmbientes({ o }: { o: Orcamento }) {
             </div>
           </div>
           {o.calc.resultado.error && <p className="aviso-colega">{o.calc.resultado.error}</p>}
+          {atual && pode.gravar && duplicando !== atual.id && (
+            <div className="acoes" style={{ justifyContent: 'flex-start' }}>
+              <button className="secundario" onClick={() => setDuplicando(atual.id)}>
+                Duplicar ambiente
+              </button>
+            </div>
+          )}
+          {atual && duplicando === atual.id && (
+            <DuplicarAmbiente key={atual.id} o={o} ambiente={atual} aoFechar={() => setDuplicando(null)} aoDuplicar={(id) => setAtivo(id)} />
+          )}
           {atual && (
             <div className="grade-campos">
               <CampoAuto tabela="orcamento_ambientes" registro={atual} campo="nome" desativado={!pode.gravar} />

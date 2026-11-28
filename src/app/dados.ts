@@ -258,6 +258,12 @@ class Dados {
     this.avisar();
   }
 
+  /** Para rotas que criam vários registros de uma vez (ex.: duplicar orçamento): aplica os avisos na tela já. */
+  aplicarMudancas(mudancas: AvisoMudanca[]) {
+    for (const m of mudancas) this.aplicarAviso(m);
+    this.avisar();
+  }
+
   /** Para rotas próprias que devolvem { registro, seq } (ex.: envio de anexo). */
   aplicarResposta(nome: NomeTabela, r: RespostaGravacao) {
     this.depoisDeGravar(nome, r);

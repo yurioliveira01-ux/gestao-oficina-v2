@@ -12,6 +12,7 @@ import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
 import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
 import { importarLinhas, originalDoV84 } from './importacao';
+import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
@@ -130,6 +131,11 @@ app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.p
 app.post('/api/movimentacoes/:id/nota', async (c) => c.json(await enviarNota(contexto(c), c.req.raw, c.req.param('id') ?? '')));
 app.get('/api/movimentacoes/:id/nota', async (c) => baixarNota(contexto(c), c.req.param('id') ?? ''));
 app.post('/api/estoque/importar-marcenpro', exigirAdministrador, async (c) => c.json(await importarMarcenPro(contexto(c), await corpo(c))));
+
+// ---------------------------------------------------------------- orçamentos: duplicar
+
+app.post('/api/orcamentos/:id/duplicar', async (c) => c.json(await duplicarOrcamento(contexto(c), c.req.param('id') ?? '', await corpo(c)), 201));
+app.post('/api/orcamento_ambientes/:id/duplicar', async (c) => c.json(await duplicarAmbiente(contexto(c), c.req.param('id') ?? '', await corpo(c)), 201));
 
 // ---------------------------------------------------------------- importação do v84
 

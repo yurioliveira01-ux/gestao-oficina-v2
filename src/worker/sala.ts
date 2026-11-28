@@ -53,6 +53,25 @@ export class Sala extends DurableObject<Env> {
     return enviados;
   }
 
+  /** Vários avisos de uma vez (ex.: um orçamento duplicado com ambientes e itens), na ordem. */
+  async avisarVarios(porPerfil: Record<Perfil, AvisoMudanca[]>): Promise<number> {
+    let enviados = 0;
+    for (const perfil of PERFIS) {
+      const conexoes = this.ctx.getWebSockets(`perfil:${perfil}`);
+      if (!conexoes.length) continue;
+      const mensagens = porPerfil[perfil].map((a) => JSON.stringify({ tipo: 'mudanca', ...a } satisfies MensagemTempoReal));
+      for (const ws of conexoes) {
+        try {
+          for (const m of mensagens) ws.send(m);
+          enviados++;
+        } catch {
+          // conexão já fechando; o aparelho recupera ao reconectar
+        }
+      }
+    }
+    return enviados;
+  }
+
   /** Depois de uma importação: os aparelhos recarregam as tabelas inteiras. */
   async recarregar(tabelas: string[], ate: number): Promise<number> {
     const conexoes = this.ctx.getWebSockets();
