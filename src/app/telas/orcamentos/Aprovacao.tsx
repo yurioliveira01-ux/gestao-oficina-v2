@@ -107,7 +107,12 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
         total: q.sale as number,
       });
       baixarArquivo(bytes, `proposta-${String(r.numero || 'oficina').replace(/[^a-z0-9-]/gi, '-').slice(0, 60)}.pdf`);
-      if (pode.gravar && r.ultima_venda_proposta !== q.sale) await dados.alterar('orcamentos', r, { ultima_venda_proposta: q.sale });
+      // Gerar o PDF é mandar a proposta: um orçamento em rascunho passa para "Enviado" (as outras situações ficam como estão).
+      const mudancas: Record<string, unknown> = {};
+      if (r.ultima_venda_proposta !== q.sale) mudancas.ultima_venda_proposta = q.sale;
+      if (r.situacao === 'Rascunho') mudancas.situacao = 'Enviado';
+      if (pode.gravar && Object.keys(mudancas).length) await dados.alterar('orcamentos', r, mudancas);
+      if (pode.gravar && mudancas.situacao) setAviso('PDF gerado. O orçamento passou de Rascunho para Enviado.');
     });
 
   const enviarParaProducao = () =>
@@ -226,7 +231,10 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
             )
           )}
         </div>
-        <p className="fino">O PDF mostra ambientes, valores, total e condições. Custos, comissões, impostos e retenções ficam só aqui dentro.</p>
+        <p className="fino">
+          O PDF mostra ambientes, valores, total e condições. Custos, comissões, impostos e retenções ficam só aqui dentro.
+          {r.situacao === 'Rascunho' && ' Ao gerar o PDF, o orçamento passa de Rascunho para Enviado.'}
+        </p>
       </div>
       {aviso && (
         <p className="aviso-colega" role="status">

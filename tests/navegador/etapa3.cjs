@@ -74,6 +74,12 @@ const R = String(Date.now()).slice(-5);
   await foto(p, '03-pagamento');
 
   await p.getByRole('tab', { name: 'Aprovação e PDF' }).click();
+  // Gerar o PDF de um rascunho é enviar a proposta: a situação passa para "Enviado".
+  await p.getByRole('heading', { name: 'Situação: Rascunho' }).waitFor({ timeout: 4000 }).catch(() => falha('deveria começar em Rascunho'));
+  const [rascunhoPdf] = await Promise.all([p.waitForEvent('download', { timeout: 15000 }), p.getByRole('button', { name: 'Gerar PDF da proposta' }).click()]);
+  await rascunhoPdf.path();
+  await p.getByText('PDF gerado. O orçamento passou de Rascunho para Enviado.').waitFor({ timeout: 5000 }).then(() => ok('PDF do rascunho: aviso de que passou para Enviado')).catch(() => falha('aviso de Enviado'));
+  await p.getByRole('heading', { name: 'Situação: Enviado' }).waitFor({ timeout: 4000 }).then(() => ok('situação Enviado depois do PDF')).catch(() => falha('situação depois do PDF'));
   const prazo = p.locator('#orcamentos-prazo_dias_uteis');
   await prazo.fill('30');
   await prazo.press('Tab');
@@ -88,6 +94,8 @@ const R = String(Date.now()).slice(-5);
   const fs = require('fs');
   const cabeca = fs.readFileSync(caminho).subarray(0, 5).toString();
   cabeca === '%PDF-' ? ok(`PDF gerado (${download.suggestedFilename()}, ${fs.statSync(caminho).size} bytes)`) : falha('PDF inválido');
+  await p.waitForTimeout(800);
+  (await p.getByRole('heading', { name: 'Situação: Parcialmente aprovado' }).count()) ? ok('PDF de orçamento aprovado não muda a situação') : falha('PDF mudou a situação de um aprovado');
   await foto(p, '04-aprovacao');
   await p.getByRole('button', { name: 'Enviar para a Produção' }).click();
   await p.waitForURL(/#\/producao\?id=/, { timeout: 5000 }).then(() => ok('enviado para a Produção')).catch(() => falha('não foi para a Produção'));
