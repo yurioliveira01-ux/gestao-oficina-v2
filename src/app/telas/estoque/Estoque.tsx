@@ -13,7 +13,7 @@ import { data as dataBr, reais } from '../../formato';
 import { materialLabels } from '../../../regras/nucleo/custos';
 import { combinarEstoque, grupoDoMaterial, lerCsvMarcenPro, type LinhaEstoque } from '../../../regras/estoque';
 import { buscaMaterial, irPara, qtd, useCamposVisiveis, useConsulta, useEstoque, type Estoque as DadosEstoque } from './dados';
-import { useDescricaoMovimentacao } from './EntradaSaida';
+import { EditorMovimentacao, useDescricaoMovimentacao } from './EntradaSaida';
 
 const POR_PAGINA = 60;
 
@@ -171,14 +171,14 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   );
 }
 
-function LinhaMovimento({ m, estoque, mostrarMaterial }: { m: Registro; estoque: DadosEstoque; mostrarMaterial?: boolean }) {
+function LinhaMovimento({ m, estoque, mostrarMaterial, aoEditar, editando }: { m: Registro; estoque: DadosEstoque; mostrarMaterial?: boolean; aoEditar?: () => void; editando?: boolean }) {
   const descrever = useDescricaoMovimentacao();
   const usuario = useUsuario();
   const veValores = usuario.perfil !== 'almoxarifado';
   const mat = estoque.material(m.material_id);
   const entrada = m.sentido !== 'saida';
   return (
-    <tr>
+    <tr className={editando ? 'selecionada' : ''}>
       <td>{dataBr(m.data)}</td>
       {mostrarMaterial && (
         <td>
@@ -205,16 +205,28 @@ function LinhaMovimento({ m, estoque, mostrarMaterial }: { m: Registro; estoque:
           {typeof m.custo_unitario === 'number' ? reais(m.custo_unitario) : entrada ? <span className="selo alerta">aguardando custo</span> : '—'}
         </td>
       )}
+      {aoEditar && (
+        <td className="acoes-linha">
+          <button className="secundario" onClick={aoEditar}>
+            {editando ? 'Fechar' : 'Editar'}
+          </button>
+        </td>
+      )}
     </tr>
   );
 }
 
 function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro[]; estoque: DadosEstoque; mostrarMaterial?: boolean }) {
   const usuario = useUsuario();
+  const pode = usePode('movimentacoes');
   const [limite, setLimite] = useState(100);
+  const [editando, setEditando] = useState<string | null>(null);
+  // Sempre a versão mais nova do lançamento (o tempo real atualiza); some ao desfazer.
+  const aberto = editando ? estoque.movimentacoes.lista.find((m) => m.id === editando) : undefined;
   if (!lista.length) return <p className="fino">Nenhuma movimentação registrada.</p>;
   return (
     <>
+      {aberto && <EditorMovimentacao key={aberto.id} m={aberto} estoque={estoque} aoFechar={() => setEditando(null)} />}
       <div className="rolagem">
         <table className="tabela compacta">
           <thead>
@@ -224,11 +236,19 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
               <th>Qtd.</th>
               <th>Detalhes</th>
               {usuario.perfil !== 'almoxarifado' && <th>Custo unit.</th>}
+              {pode.gravar && <th />}
             </tr>
           </thead>
           <tbody>
             {lista.slice(0, limite).map((m) => (
-              <LinhaMovimento key={m.id} m={m} estoque={estoque} mostrarMaterial={mostrarMaterial} />
+              <LinhaMovimento
+                key={m.id}
+                m={m}
+                estoque={estoque}
+                mostrarMaterial={mostrarMaterial}
+                editando={editando === m.id}
+                aoEditar={pode.gravar ? () => (setEditando(editando === m.id ? null : m.id), window.scrollTo({ top: 0, behavior: 'smooth' })) : undefined}
+              />
             ))}
           </tbody>
         </table>

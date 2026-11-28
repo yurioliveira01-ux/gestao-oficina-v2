@@ -8,12 +8,19 @@ import type { Registro } from '../../../shared/tabelas';
 import type { RespostaGravacao } from '../../../shared/api';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode, useUsuario } from '../../sessao';
-import { mensagemDeErro } from '../../componentes/Formulario';
+import { BarraSalvar, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { data as dataBr, reais } from '../../formato';
 import { hojeEmSaoPaulo } from '../../../regras';
-import { buscaMaterial, irPara, prepararFoto, qtd, useConsulta, useEstoque, type Estoque } from './dados';
+import { buscaMaterial, irPara, prepararFoto, qtd, useCamposVisiveis, useConsulta, useEstoque, type Estoque } from './dados';
 
 const TIPOS_SUGERIDOS = ['MDF', 'Fita de borda', 'Ferragens', 'Acessórios', 'Puxadores', 'Iluminação', 'Elétrica', 'Cola', 'Insumos', 'Outros'];
+
+const diaSP = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' });
+/** Dia (AAAA-MM-DD) de um momento gravado, no horário de Brasília. */
+const diaEmSaoPaulo = (momento: string) => {
+  const t = Date.parse(momento);
+  return Number.isFinite(t) ? diaSP.format(new Date(t)) : '';
+};
 
 /** Envia a foto da nota de uma entrada já gravada. */
 export async function enviarFotoDaNota(registro: Registro, arquivo: File) {
@@ -483,6 +490,221 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   );
 }
 
+/**
+ * Editar um lançamento já feito (entrada ou saída): os mesmos campos do lançamento rápido.
+ * Grava com a conferência de versão (se outra pessoa mexeu ao mesmo tempo, mostra o que mudou)
+ * e o servidor recusa a alteração que deixaria o saldo negativo.
+ */
+export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; estoque: Estoque; aoFechar: () => void }) {
+  const edicao = useEdicao('movimentacoes', m);
+  const pode = usePode('movimentacoes');
+  const conexao = useConexao();
+  const integrantes = useTabela('integrantes');
+  const equipes = useTabela('equipes');
+  const producao = useTabela('producao');
+  const [erroFoto, setErroFoto] = useState<string | null>(null);
+  const [enviandoFoto, setEnviandoFoto] = useState(false);
+  const veCusto = useCamposVisiveis('movimentacoes', ['custo_unitario']).length > 0;
+  const v = (c: string) => edicao.valor(c);
+  const saida = m.sentido === 'saida';
+  const mat = estoque.material(v('material_id'));
+  const equipe = (v('equipe_id') as string | null) ?? '';
+  const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false || e.id === equipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const pessoas = integrantes.lista.filter((i) => (i.ativo !== false || i.id === v('integrante_id')) && (!equipe || i.equipe_id === equipe));
+  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === v('producao_id'));
+  const texto = (c: string, rotulo: string, extra: Record<string, unknown> = {}) => (
+    <label className="campo">
+      <span className="campo-rotulo">{rotulo}</span>
+      <input value={(v(c) as string) ?? ''} onChange={(e) => edicao.mudar(c, e.target.value || null)} autoComplete="off" {...extra} />
+    </label>
+  );
+  const desativado = !pode.gravar;
+  return (
+    <div className="cartao editor editor-movimentacao">
+      <div className="editor-topo">
+        <h2>Editar {saida ? 'saída' : 'entrada'}</h2>
+        <button type="button" className="link" onClick={aoFechar}>
+          Fechar
+        </button>
+      </div>
+      <fieldset disabled={desativado} className="sem-borda">
+        <SeletorMaterial estoque={estoque} valor={(v('material_id') as string) ?? null} aoMudar={(id) => edicao.mudar('material_id', id)} mostrarCusto={veCusto} />
+        <div className="grade-campos">
+          <label className="campo">
+            <span className="campo-rotulo">
+              Quantidade{mat ? ` (${mat.unidade})` : ''} <span className="obrigatorio">*</span>
+            </span>
+            <input
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              value={v('quantidade') == null ? '' : String(v('quantidade'))}
+              onChange={(e) => edicao.mudar('quantidade', e.target.value === '' ? null : Number(e.target.value))}
+            />
+          </label>
+          <label className="campo">
+            <span className="campo-rotulo">
+              Data <span className="obrigatorio">*</span>
+            </span>
+            <input type="date" value={(v('data') as string) ?? ''} max={hojeEmSaoPaulo()} onChange={(e) => edicao.mudar('data', e.target.value || null)} />
+          </label>
+          {!saida && texto('fornecedor', 'Fornecedor')}
+          {!saida && texto('nota_numero', 'Número da nota', { inputMode: 'numeric' })}
+          {!saida && veCusto && (
+            <label className="campo">
+              <span className="campo-rotulo">Custo unitário (R$)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                value={v('custo_unitario') == null ? '' : String(v('custo_unitario'))}
+                placeholder="vazio = aguardando custo"
+                onChange={(e) => edicao.mudar('custo_unitario', e.target.value === '' ? null : Number(e.target.value))}
+              />
+            </label>
+          )}
+          {texto('motivo', saida ? 'Motivo' : 'Observação')}
+        </div>
+        {saida && (
+          <>
+            <fieldset className="escolha-destino escolha-equipe">
+              <legend>
+                Equipe que retirou <span className="obrigatorio">*</span>
+              </legend>
+              {equipesAtivas.map((x) => (
+                <label key={x.id} className={equipe === x.id ? 'marcado' : ''}>
+                  <input
+                    type="radio"
+                    name={`equipe-${m.id}`}
+                    checked={equipe === x.id}
+                    onChange={() => {
+                      edicao.mudar('equipe_id', x.id);
+                      if (v('integrante_id') && integrantes.lista.find((i) => i.id === v('integrante_id'))?.equipe_id !== x.id) edicao.mudar('integrante_id', null);
+                    }}
+                  />
+                  {x.nome as string}
+                </label>
+              ))}
+            </fieldset>
+            <div className="grade-campos">
+              <label className="campo">
+                <span className="campo-rotulo">Quem retirou</span>
+                <select
+                  value={(v('integrante_id') as string) ?? ''}
+                  onChange={(e) => {
+                    edicao.mudar('integrante_id', e.target.value || null);
+                    const i = integrantes.lista.find((x) => x.id === e.target.value);
+                    if (i?.equipe_id && i.equipe_id !== equipe) edicao.mudar('equipe_id', i.equipe_id);
+                  }}
+                >
+                  <option value="">—</option>
+                  {pessoas.map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.nome as string}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <fieldset className="escolha-destino">
+              <legend>Uso</legend>
+              <label className={v('destino') !== 'projeto' ? 'marcado' : ''}>
+                <input type="radio" name={`destino-${m.id}`} checked={v('destino') !== 'projeto'} onChange={() => (edicao.mudar('destino', 'geral'), edicao.mudar('producao_id', null))} />
+                Uso geral
+              </label>
+              <label className={v('destino') === 'projeto' ? 'marcado' : ''}>
+                <input type="radio" name={`destino-${m.id}`} checked={v('destino') === 'projeto'} onChange={() => edicao.mudar('destino', 'projeto')} />
+                Para projeto
+              </label>
+            </fieldset>
+            {v('destino') === 'projeto' && (
+              <div className="grade-campos">
+                <label className="campo">
+                  <span className="campo-rotulo">
+                    Projeto <span className="obrigatorio">*</span>
+                  </span>
+                  <select value={(v('producao_id') as string) ?? ''} onChange={(e) => edicao.mudar('producao_id', e.target.value || null)}>
+                    <option value="">Selecione</option>
+                    {projetos.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome_projeto as string} · {p.etapa as string}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
+          </>
+        )}
+        {!saida && (
+          <div className="campo foto-nota">
+            <span className="campo-rotulo">Foto da nota</span>
+            <span>
+              {m.nota_foto ? (
+                <a href={`/api/movimentacoes/${m.id}/nota`} target="_blank" rel="noreferrer">
+                  Ver a foto atual
+                </a>
+              ) : (
+                <span className="fino">Sem foto.</span>
+              )}{' '}
+              {pode.gravar && (
+                <label className="botao secundario botao-foto">
+                  {enviandoFoto ? 'Enviando…' : m.nota_foto ? 'Trocar a foto' : 'Enviar foto'}
+                  <input
+                    className="escondido"
+                    type="file"
+                    accept="image/*,application/pdf"
+                    aria-label="Foto da nota"
+                    disabled={enviandoFoto || conexao !== 'conectado' || edicao.alterados.length > 0}
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!f) return;
+                      setErroFoto(null);
+                      setEnviandoFoto(true);
+                      try {
+                        await enviarFotoDaNota(m, f);
+                      } catch (err) {
+                        setErroFoto(mensagemDeErro(err));
+                      }
+                      setEnviandoFoto(false);
+                    }}
+                  />
+                </label>
+              )}
+            </span>
+            {edicao.alterados.length > 0 && <span className="campo-ajuda">Salve as alterações antes de trocar a foto.</span>}
+            {erroFoto && <span className="erro">{erroFoto}</span>}
+          </div>
+        )}
+      </fieldset>
+      {pode.gravar && <BarraSalvar edicao={edicao} />}
+      {pode.gravar && (
+        <div className="acoes" style={{ justifyContent: 'flex-start' }}>
+          <button
+            type="button"
+            className="perigo"
+            disabled={conexao !== 'conectado'}
+            onClick={async () => {
+              if (!confirm('Desfazer este lançamento? Ele vai para a lixeira (dá para restaurar).')) return;
+              try {
+                await dados.excluir('movimentacoes', m);
+                aoFechar();
+              } catch (err) {
+                setErroFoto(mensagemDeErro(err));
+              }
+            }}
+          >
+            Desfazer lançamento
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Descrição curta de uma movimentação (data, material, projeto, motivo). */
 export function useDescricaoMovimentacao() {
   const producao = useTabela('producao');
@@ -513,10 +735,12 @@ export function EntradaSaida() {
   const descrever = useDescricaoMovimentacao();
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [editando, setEditando] = useState<string | null>(null);
   const modo = consulta.get('modo');
   const hoje = hojeEmSaoPaulo();
   const deHoje = estoque.movimentacoes.lista
-    .filter((m) => m.data === hoje || m.criado_em.slice(0, 10) === hoje)
+    // Feitos hoje (horário de Brasília) ou com a data de hoje; os importados do v84 não entram.
+    .filter((m) => !m.id.startsWith('v84-') && (m.data === hoje || diaEmSaoPaulo(m.criado_em) === hoje))
     .sort(maisRecentes)
     .slice(0, 30);
   const gravou = (msg: string) => {
@@ -586,21 +810,31 @@ export function EntradaSaida() {
                       <span className="fino"> {[dataBr(m.data), descrever(m), m.sentido === 'entrada' && m.nota_foto ? 'com foto da nota' : ''].filter(Boolean).join(' · ')}</span>
                     </span>
                     {pode.gravar && (
-                      <button
-                        className="link"
-                        disabled={conexao !== 'conectado'}
-                        onClick={async () => {
-                          if (!confirm('Desfazer este lançamento? Ele vai para a lixeira.')) return;
-                          setErro(null);
-                          try {
-                            await dados.excluir('movimentacoes', m);
-                          } catch (e) {
-                            setErro(mensagemDeErro(e));
-                          }
-                        }}
-                      >
-                        Desfazer
-                      </button>
+                      <span className="acoes-lancamento">
+                        <button className="secundario" onClick={() => setEditando(editando === m.id ? null : m.id)}>
+                          {editando === m.id ? 'Fechar' : 'Editar'}
+                        </button>
+                        <button
+                          className="link"
+                          disabled={conexao !== 'conectado'}
+                          onClick={async () => {
+                            if (!confirm('Desfazer este lançamento? Ele vai para a lixeira.')) return;
+                            setErro(null);
+                            try {
+                              await dados.excluir('movimentacoes', m);
+                            } catch (e) {
+                              setErro(mensagemDeErro(e));
+                            }
+                          }}
+                        >
+                          Desfazer
+                        </button>
+                      </span>
+                    )}
+                    {editando === m.id && (
+                      <div className="editor-em-linha">
+                        <EditorMovimentacao m={m} estoque={estoque} aoFechar={() => setEditando(null)} />
+                      </div>
                     )}
                   </li>
                 );
@@ -610,7 +844,7 @@ export function EntradaSaida() {
             <p className="fino">Nenhum lançamento hoje.</p>
           )}
           <p className="fino">
-            <a href="#/estoque">Ver o estoque completo</a>
+            <a href="#/estoque?aba=historico">Ver e editar os lançamentos anteriores</a> · <a href="#/estoque">Ver o estoque completo</a>
           </p>
         </div>
       )}

@@ -119,6 +119,24 @@ const RODADA = String(Date.now()).slice(-5);
   await mat.locator('.lista-movimentos li', { hasText: cor }).first().waitFor();
   await foto(mat, '08-celular-lancamentos-de-hoje');
   ok('lançamentos de hoje aparecem no celular');
+
+  // Editar um lançamento já feito: a saída de 2 pares vira 3 (saldo 3); 9 é recusado (saldo insuficiente).
+  const lanc = mat.locator('.lista-movimentos li', { hasText: cor }).filter({ hasText: '−' }).first();
+  await lanc.getByRole('button', { name: 'Editar' }).click();
+  const ed = mat.locator('.editor-movimentacao');
+  await ed.getByRole('heading', { name: 'Editar saída' }).waitFor();
+  await ed.getByLabel(/Quantidade/).fill('9');
+  await ed.getByRole('button', { name: 'Salvar' }).click();
+  await ed.getByText(/Saldo insuficiente/).waitFor();
+  ok('editar a saída para mais que o saldo é recusado');
+  await ed.getByLabel(/Quantidade/).fill('3');
+  await ed.locator('.escolha-equipe label', { hasText: 'V&M' }).click();
+  await ed.getByRole('button', { name: 'Salvar' }).click();
+  await ed.getByText('Salvo').waitFor();
+  await foto(mat, '08b-celular-editar-saida');
+  await ed.getByRole('button', { name: 'Fechar' }).click();
+  await mat.locator('.lista-movimentos li', { hasText: cor }).filter({ hasText: '−3' }).filter({ hasText: 'Equipe V&M' }).first().waitFor();
+  ok('saída editada: 3 pares, equipe V&M');
   void temProjeto;
 
   // 6. Aguardando custo (administrador): foto da nota e custo pelo total
@@ -132,6 +150,20 @@ const RODADA = String(Date.now()).slice(-5);
   await cartao.getByRole('button', { name: 'Salvar custo' }).click();
   await cartao.waitFor({ state: 'detached' });
   ok('custo salvo (R$ 4,80 = 24,00 / 5) e a entrada saiu da lista');
+
+  // 6b. Editar uma entrada pelo histórico do estoque (fornecedor e número da nota)
+  await yuri.goto(B + '/#/estoque?aba=historico');
+  await yuri.getByLabel('Buscar').fill(`curva ${RODADA}`);
+  const linhaEnt = yuri.locator('tr', { hasText: 'NF 4471' }).first();
+  await linhaEnt.getByRole('button', { name: 'Editar' }).click();
+  const edE = yuri.locator('.editor-movimentacao');
+  await edE.getByRole('heading', { name: 'Editar entrada' }).waitFor();
+  await edE.getByLabel('Número da nota').fill('4472');
+  await edE.getByRole('button', { name: 'Salvar' }).click();
+  await edE.getByText('Salvo').waitFor();
+  await yuri.locator('tr', { hasText: 'NF 4472' }).first().waitFor();
+  await foto(yuri, '09b-editar-entrada', false);
+  ok('entrada editada pelo histórico (número da nota)');
 
   // 7. Ficha do material: custo atualizado no cadastro e movimentações
   await yuri.goto(B + '/#/estoque');

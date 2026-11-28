@@ -456,3 +456,7 @@ tfoot th:first-child { text-align: left; }
 .conferencia-falha { color: var(--erro); font-weight: 600; }
 .lista-avisos li { margin: 6px 0; }
 .escolha-equipe label { flex: 1 1 90px; justify-content: center; font-weight: 600; }
+.acoes-lancamento { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.lista-movimentos li .editor-em-linha { grid-column: 1 / -1; }
+.editor-movimentacao fieldset.sem-borda { border: none; padding: 0; margin: 0; min-width: 0; }
+.editor-movimentacao { border-color: var(--acento); }
