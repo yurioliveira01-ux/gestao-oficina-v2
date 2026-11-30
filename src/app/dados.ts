@@ -3,6 +3,10 @@
 // - Cada tabela é carregada uma vez e mantida atualizada pelos avisos do servidor.
 // - Um aviso só substitui o registro se trouxer uma versão mais nova (a ordem de chegada não importa).
 // - O aparelho guarda o número da última mudança recebida; ao reconectar, pede tudo desde ela.
+// - Um buraco na sequência (aviso perdido) que não se fecha em 3 s também dispara a recuperação,
+//   repetida com espera crescente se falhar (auditoria de 30/11/2026).
+// - Exclusões deixam uma "lápide" com a versão, para um aviso atrasado não ressuscitar o registro.
+// - Avisos que chegam enquanto uma lista carrega são reaplicados sobre a lista que chegou.
 // - Nada fica guardado no navegador além do que está na tela.
 
 import { useSyncExternalStore } from 'react';
@@ -36,6 +40,17 @@ class Dados {
   private iniciado = false;
   /** Menor "até" das listas carregadas antes da conexão abrir (para não perder nada no intervalo). */
   private menorAteSemConexao: number | null = null;
+  /** Versão de cada registro excluído (lápide): um aviso com versão igual ou menor não o traz de volta. */
+  private lapides = new Map<NomeTabela, Map<string, number>>();
+  /** Avisos que chegaram enquanto a tabela carregava, para reaplicar sobre a lista que chegou. */
+  private duranteCarga = new Map<NomeTabela, Map<string, { registro: Registro | null; versao?: number }>>();
+  /** Recarga pedida enquanto a tabela já carregava: roda de novo no fim. */
+  private recarregarDepois = new Set<NomeTabela>();
+  private temporizadorBuraco: ReturnType<typeof setTimeout> | null = null;
+  private temporizadorRecuperar: ReturnType<typeof setTimeout> | null = null;
+  private falhasRecuperar = 0;
+  private recuperando = false;
+  private ultimoPong = 0;
   estado: EstadoConexao = 'conectando';
   sessaoEncerrada: string | null = null;
 
@@ -67,39 +82,68 @@ class Dados {
 
   async carregar(nome: NomeTabela, forcar = false) {
     const t = this.tabela(nome);
-    if (t.carregando || (t.carregada && !forcar)) return;
+    if (t.carregando) {
+      if (forcar) this.recarregarDepois.add(nome);
+      return;
+    }
+    if (t.carregada && !forcar) return;
     t.carregando = true;
     t.erro = null;
     this.tabelas.set(nome, { ...t });
+    this.duranteCarga.set(nome, new Map());
     this.avisar();
     try {
       const r = await api<RespostaLista>('GET', `/api/t/${nome}`);
-      const nova = this.tabela(nome);
       const registros = new Map(r.registros.map((x) => [x.id, x]));
-      // Avisos que chegaram durante o carregamento e são mais novos continuam valendo.
-      for (const [id, atual] of nova.registros) {
+      // Avisos que chegaram durante a carga (criações, alterações, exclusões) valem sobre a lista que chegou,
+      // conforme a versão: uma lista que saiu do servidor antes deles não os desfaz.
+      for (const [id, a] of this.duranteCarga.get(nome) ?? []) {
         const carregado = registros.get(id);
-        if (carregado && atual.versao > carregado.versao) registros.set(id, atual);
+        if (a.registro) {
+          if (!carregado || (a.versao ?? a.registro.versao) >= carregado.versao) registros.set(id, a.registro);
+        } else if (!carregado || a.versao === undefined || a.versao >= carregado.versao) registros.delete(id);
+      }
+      for (const [id, versao] of this.lapides.get(nome) ?? []) {
+        const carregado = registros.get(id);
+        if (carregado && carregado.versao <= versao) registros.delete(id);
       }
       const t2: Tabela = { registros, lista: [], carregando: false, carregada: true, erro: null };
       this.refazerLista(t2);
       this.tabelas.set(nome, t2);
       if (this.base === 0) this.menorAteSemConexao = Math.min(this.menorAteSemConexao ?? r.ate, r.ate);
+      // A lista saiu do servidor antes de mudanças que já foram dadas como recebidas (a tabela ainda não estava
+      // na tela quando elas chegaram): busca essas mudanças.
+      else if (r.ate < this.base) void this.recuperar(r.ate);
     } catch (e) {
       this.tabelas.set(nome, { ...this.tabela(nome), carregando: false, erro: e instanceof Error ? e.message : 'Erro ao carregar.' });
     }
+    this.duranteCarga.delete(nome);
     this.avisar();
+    if (this.recarregarDepois.delete(nome)) void this.carregar(nome, true);
   }
 
   /** Aplica um registro novo na tela, se for mais novo do que o que está lá. */
   aplicarRegistro(nome: NomeTabela, id: string, registro: Registro | null, versao?: number) {
     const atual = this.tabelas.get(nome);
     if (!atual) return;
+    const durante = this.duranteCarga.get(nome);
+    if (durante) {
+      const anterior = durante.get(id);
+      if (!anterior || anterior.versao === undefined || versao === undefined || versao >= anterior.versao) durante.set(id, { registro, versao });
+    }
     const existente = atual.registros.get(id);
     if (existente && versao !== undefined && existente.versao > versao) return;
+    const lapide = this.lapides.get(nome)?.get(id);
+    if (registro && lapide !== undefined && (versao ?? registro.versao) <= lapide) return; // aviso atrasado de um excluído
     const registros = new Map(atual.registros);
-    if (registro) registros.set(id, registro);
-    else registros.delete(id);
+    if (registro) {
+      registros.set(id, registro);
+      this.lapides.get(nome)?.delete(id);
+    } else {
+      registros.delete(id);
+      if (!this.lapides.has(nome)) this.lapides.set(nome, new Map());
+      this.lapides.get(nome)!.set(id, versao ?? Number.MAX_SAFE_INTEGER);
+    }
     const t: Tabela = { ...atual, registros };
     this.refazerLista(t);
     this.tabelas.set(nome, t);
@@ -114,9 +158,24 @@ class Dados {
   private marcar(seq: number) {
     if (this.base === 0 || seq <= this.base) return;
     this.vistos.add(seq);
+    this.avancarBase();
+  }
+
+  /** Avança a base pelos números já recebidos; um buraco que não se fecha em 3 s dispara a recuperação. */
+  private avancarBase() {
     while (this.vistos.has(this.base + 1)) {
       this.vistos.delete(this.base + 1);
       this.base++;
+    }
+    for (const v of this.vistos) if (v <= this.base) this.vistos.delete(v);
+    if (!this.vistos.size) {
+      if (this.temporizadorBuraco) clearTimeout(this.temporizadorBuraco);
+      this.temporizadorBuraco = null;
+    } else if (!this.temporizadorBuraco) {
+      this.temporizadorBuraco = setTimeout(() => {
+        this.temporizadorBuraco = null;
+        if (this.vistos.size) void this.recuperar();
+      }, 3000);
     }
   }
 
@@ -132,7 +191,8 @@ class Dados {
       this.ws?.close();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && this.ws?.readyState !== WebSocket.OPEN) this.reconectarJa();
+      // Voltou para a tela (celular saindo do bolso): reconecta ou, com a conexão aberta, confere o que mudou.
+      if (document.visibilityState === 'visible') this.reconectarJa();
     });
     this.conectar();
   }
@@ -166,7 +226,10 @@ class Dados {
     const ws = new WebSocket(url);
     this.ws = ws;
     ws.onmessage = (e) => {
-      if (e.data === 'pong') return;
+      if (e.data === 'pong') {
+        this.ultimoPong = Date.now();
+        return;
+      }
       const msg = JSON.parse(String(e.data)) as MensagemTempoReal;
       if (msg.tipo === 'ola') {
         this.tentativas = 0;
@@ -175,7 +238,9 @@ class Dados {
           this.base = msg.seq;
           const desde = this.menorAteSemConexao;
           this.menorAteSemConexao = null;
-          if (desde !== null && desde < msg.seq) void this.recuperar(desde);
+          // Sempre confere: o número do "olá" é lido antes de a sala aceitar a conexão, e uma mudança nesse
+          // intervalo não chegaria por aviso.
+          void this.recuperar(desde !== null && desde < msg.seq ? desde : msg.seq);
         } else void this.recuperar();
       } else if (msg.tipo === 'mudanca') {
         if (this.base === 0) return; // ainda não recebeu o "olá"
@@ -185,7 +250,7 @@ class Dados {
         for (const t of msg.tabelas) if (this.tabelas.has(t as NomeTabela)) void this.carregar(t as NomeTabela, true);
         if (msg.ate > this.base) {
           this.base = msg.ate;
-          for (const v of [...this.vistos]) if (v <= msg.ate) this.vistos.delete(v);
+          this.avancarBase();
         }
       } else if (msg.tipo === 'sessao_encerrada') {
         this.sessaoEncerrada = msg.motivo;
@@ -204,24 +269,41 @@ class Dados {
     };
     ws.onopen = () => {
       if (this.ping) clearInterval(this.ping);
-      this.ping = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send('ping'), 25_000);
+      this.ultimoPong = Date.now();
+      this.ping = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        // Sem "pong" há mais de 70 s: a conexão morreu sem fechar (comum no celular). Fecha e reconecta.
+        if (Date.now() - this.ultimoPong > 70_000) return ws.close();
+        ws.send('ping');
+      }, 25_000);
     };
   }
 
   /** Ao reconectar: pede tudo o que mudou desde a última mudança recebida. */
   private async recuperar(desde = this.base) {
+    if (this.recuperando && desde === this.base) return;
+    this.recuperando = true;
+    if (this.temporizadorRecuperar) clearTimeout(this.temporizadorRecuperar);
+    this.temporizadorRecuperar = null;
     try {
       const r = await api<RespostaMudancas>('GET', `/api/mudancas?desde=${desde}`);
       if (r.recarregar) {
         for (const nome of this.tabelas.keys()) void this.carregar(nome, true);
-        this.base = r.ate;
-        this.vistos.clear();
       } else {
         for (const m of r.mudancas) this.aplicarAviso(m);
       }
+      // Tudo até `ate` chegou: a base vai até lá (os números depois dele continuam esperando).
+      if (this.base > 0 && r.ate > this.base) this.base = r.ate;
+      this.avancarBase();
+      this.falhasRecuperar = 0;
       this.avisar();
     } catch {
-      // tenta de novo na próxima reconexão
+      // Tenta de novo com espera crescente (até 1 min), mesmo com a conexão aberta.
+      this.falhasRecuperar++;
+      const espera = Math.min(60_000, 2000 * 2 ** Math.min(this.falhasRecuperar - 1, 5));
+      this.temporizadorRecuperar = setTimeout(() => void this.recuperar(), espera);
+    } finally {
+      this.recuperando = false;
     }
   }
 
