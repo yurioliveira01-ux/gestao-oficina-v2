@@ -57,11 +57,11 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
   orcamento_itens: { administrador: TUDO, vendas: TUDO, almoxarifado: NADA },
   orcamento_pagamentos: { administrador: TUDO, vendas: TUDO, almoxarifado: NADA },
 
-  // Produção: administrador edita; vendas vê sem valores; almoxarifado vê os nomes dos projetos.
+  // Produção: administrador edita; vendas vê sem valores; almoxarifado vê os nomes dos projetos e de quem são.
   producao: {
     administrador: TUDO,
     vendas: VE_SEM_VALORES,
-    almoxarifado: { ler: 'restrita', campos: ['nome_projeto', 'etapa', 'equipe_id', 'orcamento_id'], gravar: 'nada' },
+    almoxarifado: { ler: 'restrita', campos: ['nome_projeto', 'cliente_id', 'etapa', 'equipe_id', 'orcamento_id'], gravar: 'nada' },
   },
   despesas_extras: { administrador: TUDO, vendas: VE_SEM_VALORES, almoxarifado: NADA },
 

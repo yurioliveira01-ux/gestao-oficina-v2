@@ -7,6 +7,7 @@ import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import type { RespostaGravacao } from '../../../shared/api';
 import { dados, useConexao, useTabela } from '../../dados';
+import { useClienteDoProjeto } from '../../projetos';
 import { usePode, useUsuario } from '../../sessao';
 import { BarraSalvar, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { data as dataBr, reais } from '../../formato';
@@ -330,6 +331,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const integrantes = useTabela('integrantes');
   const equipes = useTabela('equipes');
   const producao = useTabela('producao');
+  const nomeProjeto = useClienteDoProjeto();
   const [material, setMaterial] = useState<string | null>(inicial);
   const [quantidade, setQuantidade] = useState('');
   const [quem, setQuem] = useState('');
@@ -347,7 +349,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const ativos = integrantes.lista
     .filter((i) => i.ativo !== false && (!equipe || i.equipe_id === equipe))
     .sort((a, b) => String(nomeEquipe(a.equipe_id) ?? '').localeCompare(String(nomeEquipe(b.equipe_id) ?? '')) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === projeto).sort((a, b) => String(a.nome_projeto).localeCompare(String(b.nome_projeto), 'pt-BR'));
+  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === projeto).sort(nomeProjeto.ordem);
   return (
     <form
       className="cartao form-rapido"
@@ -374,7 +376,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
           });
           const p = producao.lista.find((x) => x.id === projeto);
           aoGravar(
-            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} · equipe ${nomeEquipe(equipe) ?? ''} · ${destino === 'projeto' && p ? `projeto ${p.nome_projeto}` : 'uso geral'}. Saldo: ${qtd(saldo - q, m?.unidade)}.`,
+            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} · equipe ${nomeEquipe(equipe) ?? ''} · ${destino === 'projeto' && p ? `projeto ${nomeProjeto.rotulo(p)}` : 'uso geral'}. Saldo: ${qtd(saldo - q, m?.unidade)}.`,
           );
           setMaterial(null);
           setQuantidade('');
@@ -465,7 +467,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
               <option value="">Selecione</option>
               {projetos.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.nome_projeto as string} · {p.etapa as string}
+                  {nomeProjeto.rotulo(p)} · {p.etapa as string}
                 </option>
               ))}
             </select>
@@ -502,6 +504,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   const integrantes = useTabela('integrantes');
   const equipes = useTabela('equipes');
   const producao = useTabela('producao');
+  const nomeProjeto = useClienteDoProjeto();
   const [erroFoto, setErroFoto] = useState<string | null>(null);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const veCusto = useCamposVisiveis('movimentacoes', ['custo_unitario']).length > 0;
@@ -511,7 +514,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   const equipe = (v('equipe_id') as string | null) ?? '';
   const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false || e.id === equipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   const pessoas = integrantes.lista.filter((i) => (i.ativo !== false || i.id === v('integrante_id')) && (!equipe || i.equipe_id === equipe));
-  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === v('producao_id'));
+  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === v('producao_id')).sort(nomeProjeto.ordem);
   const texto = (c: string, rotulo: string, extra: Record<string, unknown> = {}) => (
     <label className="campo">
       <span className="campo-rotulo">{rotulo}</span>
@@ -629,7 +632,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
                     <option value="">Selecione</option>
                     {projetos.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.nome_projeto as string} · {p.etapa as string}
+                        {nomeProjeto.rotulo(p)} · {p.etapa as string}
                       </option>
                     ))}
                   </select>
@@ -708,13 +711,14 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
 /** Descrição curta de uma movimentação (data, material, projeto, motivo). */
 export function useDescricaoMovimentacao() {
   const producao = useTabela('producao');
+  const nomeProjeto = useClienteDoProjeto();
   const integrantes = useTabela('integrantes');
   const equipes = useTabela('equipes');
   return (m: Registro) => {
     const partes: string[] = [];
     if (m.sentido === 'saida') {
       const p = producao.lista.find((x) => x.id === m.producao_id);
-      partes.push(m.destino === 'projeto' ? `Projeto: ${(p?.nome_projeto as string) ?? 'projeto removido'}` : 'Uso geral');
+      partes.push(m.destino === 'projeto' ? `Projeto: ${p ? nomeProjeto.rotulo(p) : 'projeto removido'}` : 'Uso geral');
       const i = integrantes.lista.find((x) => x.id === m.integrante_id);
       const e = equipes.lista.find((x) => x.id === m.equipe_id);
       if (i || e) partes.push([i?.nome, e ? `Equipe ${e.nome}` : ''].filter(Boolean).join(' · '));

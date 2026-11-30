@@ -240,6 +240,7 @@ export const TABELAS = {
     titulo: (x) => texto(x.nome_projeto) || 'Projeto',
     campos: {
       orcamento_id: r('Orçamento', 'orcamentos'),
+      cliente_id: r('Cliente', 'clientes'),
       nome_projeto: t('Projeto', { obrigatorio: true }),
       etapa: e('Etapa', O.ETAPAS_PRODUCAO, { obrigatorio: true }),
       responsavel: t('Responsável'),

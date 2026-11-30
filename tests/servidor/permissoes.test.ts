@@ -51,7 +51,7 @@ describe('perfis (tabela "Perfis e permissões" da especificação)', () => {
       expect((await chamar(MATHEUS, 'GET', `/api/t/${tabela}`)).status, tabela).toBe(403);
   });
 
-  it('produção: vendas vê sem valores; almoxarifado vê só os nomes dos projetos', async () => {
+  it('produção: vendas vê sem valores; almoxarifado vê só os nomes dos projetos e o cliente', async () => {
     const criado = await chamar(YURI, 'POST', '/api/t/producao', {
       dados: { nome_projeto: 'Cozinha Silva', etapa: 'Fabricação', custo_real_mdf: 1500, responsavel: 'Marcelo' },
     });
@@ -62,7 +62,7 @@ describe('perfis (tabela "Perfis e permissões" da especificação)', () => {
     expect(vendas).not.toHaveProperty('custo_real_mdf');
     const almox = (await chamar(MATHEUS, 'GET', '/api/t/producao')).corpo.registros[0];
     expect(Object.keys(almox).sort()).toEqual(
-      ['alterado_em', 'alterado_por', 'criado_em', 'criado_por', 'equipe_id', 'etapa', 'excluido_em', 'id', 'nome_projeto', 'orcamento_id', 'versao'].sort(),
+      ['alterado_em', 'alterado_por', 'cliente_id', 'criado_em', 'criado_por', 'equipe_id', 'etapa', 'excluido_em', 'id', 'nome_projeto', 'orcamento_id', 'versao'].sort(),
     );
     expect((await chamar(TAINA, 'PATCH', `/api/t/producao/${criado.corpo.registro.id}`, { versao: 1, dados: { etapa: 'Montagem' } })).status).toBe(403);
   });

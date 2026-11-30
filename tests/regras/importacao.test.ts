@@ -44,6 +44,10 @@ describe('importador do v84', () => {
     const [a, b] = r.tabelas.producao;
     expect(a).toMatchObject({ etapa: 'Projeto executivo', prazo: '2026-12-15', inicio_real: '2026-10-05', equipe_id: 'equipe-wd', dias_trabalhados: 4, custo_real_mdf: 1200, orcamento_id: r.tabelas.orcamentos[0]!.id });
     expect(b).toMatchObject({ etapa: 'Concluído', data_conclusao: '2026-09-03', prazo_na_conclusao: '2026-09-01', equipe_na_conclusao: 'R', orcamento_id: null });
+    // Cliente do projeto: o do orçamento ligado; sem orçamento, o que o v84 guardava no projeto.
+    expect(a!.cliente_id).toBe(r.tabelas.orcamentos[0]!.cliente_id);
+    expect(a!.cliente_id).toBe(idV84('cli', 'cli-ana-0001'));
+    expect(b!.cliente_id).toBe(idV84('cli', 'cli-ana-0001'));
   });
 
   it('estoque: sinal vira entrada/saída, saída para o projeto, custo do cadastro, material inexistente fica de fora', () => {

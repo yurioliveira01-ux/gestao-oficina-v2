@@ -31,7 +31,7 @@ export function backupSintetico() {
       briefs: [{ id: 'brief-0000001', name: 'Cozinha Ana', client: 'cli-ana-0001', room: 'Cozinha', dimensions: '3x2', references: '', notes: 'branco', quote: '' }],
       jobs: [
         { id: 'job-aprovado-001', name: 'Cozinha Ana', stage: 'Planejamento e projeto', due: '2026-12-15', quote: 'proj-aprovado-0001', startedOn: '2026-10-05' },
-        { id: 'job-concluido-01', name: 'Antigo', stage: 'Concluído', due: '2026-09-01', completedOn: '2026-09-03', completedDue: '2026-09-01', completedTeam: 'R' },
+        { id: 'job-concluido-01', name: 'Antigo', stage: 'Concluído', due: '2026-09-01', completedOn: '2026-09-03', completedDue: '2026-09-01', completedTeam: 'R', clientId: 'cli-ana-0001' },
       ],
       ledger: [{ id: 'led-000000001', name: 'Entrada Ana', type: 'Receita', amount: 5000, date: '2026-10-02', status: 'Liquidado', settledOn: '2026-10-02', quote: 'proj-aprovado-0001' }],
       stock: [

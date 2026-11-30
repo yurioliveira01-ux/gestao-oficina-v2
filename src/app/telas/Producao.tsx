@@ -39,7 +39,8 @@ export function useProjetos() {
   const hoje = hojeEmSaoPaulo();
   const lista = producao.lista.map((p) => {
     const o = pOrc.ler ? orcamentos.find((x) => x.orcamento.id === p.orcamento_id) : undefined;
-    const cliente = clientes.lista.find((c) => c.id === o?.orcamento.cliente_id);
+    // O cliente do orçamento; sem orçamento (ou para quem não vê orçamentos), o guardado no projeto.
+    const cliente = clientes.lista.find((c) => c.id === (o?.orcamento.cliente_id || p.cliente_id));
     const equipe = equipes.lista.find((e) => e.id === p.equipe_id) ?? equipes.lista.find((e) => e.id === o?.orcamento.equipe_id);
     const prazo = prazoDoProjeto(p, o?.calc.projeto, cal);
     return { p, o, cliente, equipe, prazo, atrasado: Boolean(prazo && prazo < hoje && p.etapa !== 'Concluído') };
@@ -281,7 +282,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
           <EditorRegistro
             tabela="producao"
             registro={p}
-            campos={['nome_projeto', 'responsavel', 'equipe_id', 'prazo', 'inicio_previsto', 'termino_previsto', 'inicio_real', 'data_conclusao', 'observacoes']}
+            campos={['nome_projeto', 'cliente_id', 'responsavel', 'equipe_id', 'prazo', 'inicio_previsto', 'termino_previsto', 'inicio_real', 'data_conclusao', 'observacoes']}
             multilinha={['observacoes']}
             aoExcluir={() => abrir(null)}
             rodape={
@@ -501,7 +502,7 @@ export function Producao() {
         ))
       )}
       {vista === 'finalizados' && !finalizados.length && <p className="fino">Nenhum projeto concluído.</p>}
-      {pode.gravar && <FormularioNovo tabela="producao" titulo="Projeto sem orçamento" campos={['nome_projeto', 'etapa', 'equipe_id', 'prazo', 'responsavel']} iniciais={{ etapa: 'Medição técnica' }} aoCriar={(r) => abrir(r.id)} />}
+      {pode.gravar && <FormularioNovo tabela="producao" titulo="Projeto sem orçamento" campos={['nome_projeto', 'cliente_id', 'etapa', 'equipe_id', 'prazo', 'responsavel']} iniciais={{ etapa: 'Medição técnica' }} aoCriar={(r) => abrir(r.id)} />}
     </section>
   );
 }

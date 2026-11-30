@@ -204,6 +204,7 @@ export function converterBackup(
   for (const c of clientes) if (c.deletedAt && !clientePorNome.has(chaveNome(c.name))) clientePorNome.set(chaveNome(c.name), idCliente.get(String(c.id))!);
   let clientesCriados = 0;
   /** Cliente do registro: pelo código; sem ele, pelo nome; sem cadastro, cria um com o nome. */
+  const clienteDoOrcamento = new Map<string, string | null>();
   const clienteDe = (codigo: unknown, nome: unknown, etapa: string, ordem?: string) => {
     const porCodigo = codigo ? idCliente.get(String(codigo)) : undefined;
     if (porCodigo) return porCodigo;
@@ -277,6 +278,7 @@ export function converterBackup(
     });
     const partes = imp.partes.map((x, i) => ({ ...x, id: idV84('pag', p.id, i), orcamento_id: id, alterado_em: ordem }));
     tabelas.orcamentos.push(orcamento);
+    clienteDoOrcamento.set(id, (orcamento.cliente_id as string | null) ?? null);
     tabelas.orcamento_ambientes.push(...ambientes);
     tabelas.orcamento_itens.push(...itens);
     tabelas.orcamento_pagamentos.push(...partes);
@@ -355,6 +357,8 @@ export function converterBackup(
       alterado_em: ordemProducao[i],
       excluido_em: momento(j.deletedAt),
       orcamento_id: orcamentoId,
+      // O cliente do orçamento; sem orçamento, o cliente que o v84 guardava no próprio projeto.
+      cliente_id: (orcamentoId && clienteDoOrcamento.get(orcamentoId)) || (j.clientId ? (idCliente.get(String(j.clientId)) ?? null) : null),
       nome_projeto: txt(j.name) ?? txt(p?.name) ?? 'Projeto',
       etapa,
       responsavel: ehEquipe(j.owner) ? null : txt(j.owner),

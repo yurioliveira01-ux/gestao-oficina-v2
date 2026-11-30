@@ -13,6 +13,7 @@ import { baixarAnexo, enviarAnexo } from './anexos';
 import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
 import { importarLinhas, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
+import './producao'; // ganchos: cliente do projeto da produção
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';

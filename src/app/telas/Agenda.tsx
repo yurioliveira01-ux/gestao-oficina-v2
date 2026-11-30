@@ -231,7 +231,7 @@ export function Agenda() {
                         <td>
                           <a href={`#/producao?id=${p.id}`}>{p.nome_projeto as string}</a> <span className="fino">· sem previsão</span>
                         </td>
-                        <td className="so-largo">{nomeCliente(orcDe(p.orcamento_id)?.orcamento.cliente_id)}</td>
+                        <td className="so-largo">{nomeCliente(orcDe(p.orcamento_id)?.orcamento.cliente_id ?? p.cliente_id)}</td>
                         <td>{p.etapa as string}</td>
                         <td>{data(p.inicio_real ?? p.inicio_previsto)}</td>
                         <td>{data(p.termino_previsto)}</td>
@@ -252,7 +252,7 @@ export function Agenda() {
           <h2>Projetos sem equipe</h2>
           {(() => {
             const semEquipe = [
-              ...extras.filter((p) => !equipeDoJob(p)).map((p) => ({ id: p.id, titulo: String(p.nome_projeto), link: `#/producao?id=${p.id}`, etapa: String(p.etapa) })),
+              ...extras.filter((p) => !equipeDoJob(p)).map((p) => ({ id: p.id, titulo: [clientes.lista.find((c) => c.id === (orcDe(p.orcamento_id)?.orcamento.cliente_id ?? p.cliente_id))?.nome, p.nome_projeto].filter(Boolean).join(' — '), link: `#/producao?id=${p.id}`, etapa: String(p.etapa) })),
               ...plano.unassigned
                 .filter((pr) => !producao.lista.some((p) => p.orcamento_id === pr.id))
                 .map((pr) => ({ id: String(pr.id), titulo: tituloOrcamento(orcDe(pr.id)!.orcamento), link: `#/orcamentos?id=${pr.id}`, etapa: 'Aguardando produção' })),

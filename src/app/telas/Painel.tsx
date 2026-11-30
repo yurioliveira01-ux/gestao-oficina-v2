@@ -11,6 +11,7 @@ import { maisRecentes } from '../ordem';
 import type { UsuarioAtual } from '../../shared/api';
 import { NOME_PERFIL } from '../../shared/opcoes';
 import { useConexao, useTabela } from '../dados';
+import { useClienteDoProjeto } from '../projetos';
 import { GraficoTabela } from '../componentes/Grafico';
 import { CartaoGrafico, GraficoColunas, GraficoLinhas, GraficoVelas, TabelaDoGrafico, corDaSerie, reaisCurto, rotuloReais } from '../componentes/Graficos';
 import { clientesNovosSemOrcamento, entregasPorEquipe, mesesDoAno, receitaEGastos, velasDoCaixa } from '../../regras/painel';
@@ -73,6 +74,7 @@ function EstoqueBaixo({ limite = 8 }: { limite?: number }) {
 function PainelAlmoxarifado() {
   const estoque = useEstoque();
   const producao = useTabela('producao');
+  const nomeProjeto = useClienteDoProjeto();
   const hoje = hojeEmSaoPaulo();
   const deHoje = estoque.movimentacoes.lista.filter((m) => m.data === hoje);
   const emProducao = producao.lista.filter((p) => p.etapa !== 'Concluído').sort(maisRecentes);
@@ -93,7 +95,7 @@ function PainelAlmoxarifado() {
               <tbody>
                 {emProducao.map((p) => (
                   <tr key={p.id}>
-                    <td>{p.nome_projeto as string}</td>
+                    <td>{nomeProjeto.rotulo(p)}</td>
                     <td className="fino">{p.etapa as string}</td>
                   </tr>
                 ))}
