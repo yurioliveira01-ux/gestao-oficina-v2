@@ -9,8 +9,8 @@ import type { RespostaGravacao } from '../../../shared/api';
 import { dados, useConexao, useTabela } from '../../dados';
 import { useClienteDoProjeto } from '../../projetos';
 import { usePode, useUsuario } from '../../sessao';
-import { BarraSalvar, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
-import { data as dataBr, reais } from '../../formato';
+import { BarraSalvar, CampoNumero, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { data as dataBr, lerNumero, reais } from '../../formato';
 import { hojeEmSaoPaulo } from '../../../regras';
 import { buscaMaterial, irPara, prepararFoto, qtd, useCamposVisiveis, useConsulta, useEstoque, type Estoque } from './dados';
 
@@ -60,6 +60,8 @@ export function SeletorMaterial({
 }) {
   const [busca, setBusca] = useState('');
   const [novo, setNovo] = useState<{ tipo: string; unidade: string } | null>(null);
+  const [cadastrando, setCadastrando] = useState(false);
+  const codigoMaterial = useCodigoDoEnvio();
   const [erro, setErro] = useState<string | null>(null);
   const conexao = useConexao();
   const escolhido = valor ? estoque.material(valor) : undefined;
@@ -154,20 +156,25 @@ export function SeletorMaterial({
             <button
               type="button"
               className="primario"
-              disabled={conexao !== 'conectado' || !novo.unidade.trim()}
+              disabled={cadastrando || conexao !== 'conectado' || !novo.unidade.trim()}
               onClick={async () => {
+                if (cadastrando) return;
                 setErro(null);
+                setCadastrando(true);
                 try {
-                  const r = await dados.criar('materiais', { nome: busca.trim(), tipo: novo.tipo.trim() || null, unidade: novo.unidade.trim() });
+                  const conteudo = { nome: busca.trim(), tipo: novo.tipo.trim() || null, unidade: novo.unidade.trim() };
+                  const { registro: r } = await dados.criarUmaVez('materiais', conteudo, codigoMaterial.para(conteudo));
+                  codigoMaterial.concluir();
                   aoMudar(r.id);
                   setNovo(null);
                   setBusca('');
                 } catch (e) {
                   setErro(mensagemDeErro(e));
                 }
+                setCadastrando(false);
               }}
             >
-              Cadastrar material
+              {cadastrando ? 'Cadastrando…' : 'Cadastrar material'}
             </button>
           </div>
         </div>
@@ -177,11 +184,29 @@ export function SeletorMaterial({
 }
 
 /** Número digitado no celular: aceita "1,5", "1.5" e "1.000,50". */
+/**
+ * Código do lançamento gerado no aparelho: o mesmo enquanto se tenta gravar o mesmo conteúdo. Se a resposta
+ * se perde no 4G e a pessoa toca de novo, o servidor reconhece o código e não grava duas vezes.
+ */
+function useCodigoDoEnvio() {
+  const atual = useRef<{ assinatura: string; id: string } | null>(null);
+  return {
+    para(conteudo: unknown) {
+      const assinatura = JSON.stringify(conteudo);
+      if (!atual.current || atual.current.assinatura !== assinatura) atual.current = { assinatura, id: crypto.randomUUID() };
+      return atual.current.id;
+    },
+    concluir() {
+      atual.current = null;
+    },
+  };
+}
+
+const JA_GRAVADO = ' (A primeira tentativa já tinha sido gravada: não duplicou.)';
+
+/** Número digitado (vírgula ou ponto, "1.500" = 1500); vazio ou inválido = NaN. */
 export function numeroDe(texto: string) {
-  const t = texto.trim();
-  if (!t) return NaN;
-  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
-  return Number.isFinite(n) ? n : NaN;
+  return lerNumero(texto) ?? NaN;
 }
 
 function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial: string | null; aoGravar: (msg: string) => void }) {
@@ -198,6 +223,7 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
   const [foto, setFoto] = useState<File | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const codigo = useCodigoDoEnvio();
   const arquivo = useRef<HTMLInputElement>(null);
   const fornecedores = useMemo(
     () => [...new Set([...estoque.movimentacoes.lista.map((m) => m.fornecedor), ...estoque.doEstoque.map((m) => m.fornecedor)].filter((f): f is string => typeof f === 'string' && Boolean(f.trim())))].sort(),
@@ -217,7 +243,7 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
         setErro(null);
         setEnviando(true);
         try {
-          const r = await dados.criar('movimentacoes', {
+          const conteudo = {
             material_id: material,
             sentido: 'entrada',
             quantidade: q,
@@ -226,13 +252,15 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
             nota_numero: nota.trim() || null,
             motivo: motivo.trim() || null,
             ...(admin && c !== null ? { custo_unitario: c } : {}),
-          });
-          let aviso = '';
+          };
+          const { registro: r, repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
+          codigo.concluir();
+          let aviso = repetido ? JA_GRAVADO : '';
           if (foto) {
             try {
               await enviarFotoDaNota(r, foto);
             } catch (err) {
-              aviso = ' ' + mensagemDeErro(err);
+              aviso += ' ' + mensagemDeErro(err);
             }
           }
           aoGravar(
@@ -341,6 +369,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const [motivo, setMotivo] = useState('');
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const codigo = useCodigoDoEnvio();
   const m = material ? estoque.material(material) : undefined;
   const saldo = material ? estoque.saldoDe(material) : 0;
   const q = numeroDe(quantidade);
@@ -363,7 +392,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
         setErro(null);
         setEnviando(true);
         try {
-          await dados.criar('movimentacoes', {
+          const conteudo = {
             material_id: material,
             sentido: 'saida',
             quantidade: q,
@@ -373,10 +402,12 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
             destino,
             producao_id: destino === 'projeto' ? projeto : null,
             motivo: motivo.trim() || null,
-          });
+          };
+          const { repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
+          codigo.concluir();
           const p = producao.lista.find((x) => x.id === projeto);
           aoGravar(
-            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} · equipe ${nomeEquipe(equipe) ?? ''} · ${destino === 'projeto' && p ? `projeto ${nomeProjeto.rotulo(p)}` : 'uso geral'}. Saldo: ${qtd(saldo - q, m?.unidade)}.`,
+            `Saída registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} · equipe ${nomeEquipe(equipe) ?? ''} · ${destino === 'projeto' && p ? `projeto ${nomeProjeto.rotulo(p)}` : 'uso geral'}. Saldo: ${qtd(repetido ? saldo : saldo - q, m?.unidade)}.${repetido ? JA_GRAVADO : ''}`,
           );
           setMaterial(null);
           setQuantidade('');
@@ -537,14 +568,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
             <span className="campo-rotulo">
               Quantidade{mat ? ` (${mat.unidade})` : ''} <span className="obrigatorio">*</span>
             </span>
-            <input
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="0"
-              value={v('quantidade') == null ? '' : String(v('quantidade'))}
-              onChange={(e) => edicao.mudar('quantidade', e.target.value === '' ? null : Number(e.target.value))}
-            />
+            <CampoNumero valor={v('quantidade')} aoMudar={(n) => edicao.mudar('quantidade', n)} />
           </label>
           <label className="campo">
             <span className="campo-rotulo">
@@ -557,15 +581,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
           {!saida && veCusto && (
             <label className="campo">
               <span className="campo-rotulo">Custo unitário (R$)</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min="0"
-                value={v('custo_unitario') == null ? '' : String(v('custo_unitario'))}
-                placeholder="vazio = aguardando custo"
-                onChange={(e) => edicao.mudar('custo_unitario', e.target.value === '' ? null : Number(e.target.value))}
-              />
+              <CampoNumero valor={v('custo_unitario')} placeholder="vazio = aguardando custo" aoMudar={(n) => edicao.mudar('custo_unitario', n)} />
             </label>
           )}
           {texto('motivo', saida ? 'Motivo' : 'Observação')}

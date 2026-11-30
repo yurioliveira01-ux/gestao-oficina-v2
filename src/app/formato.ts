@@ -48,3 +48,23 @@ export function valorLegivel(v: unknown): string {
   if (typeof v === 'object') return JSON.stringify(v);
   return String(v);
 }
+
+/**
+ * Número digitado em português: "1.500" = 1500, "1.500,50" = 1500,5, "1,5" = 1,5, "1.5" = 1,5, "-2,5".
+ * Com vírgula, o ponto é separador de milhar. Sem vírgula, o ponto só é milhar quando separa grupos
+ * de 3 dígitos depois de um número que não começa com zero ("1.500", "12.345.678"; "0.500" = 0,5).
+ * Vazio → null; texto que não é número → NaN.
+ */
+export function lerNumero(texto: string): number | null {
+  const t = texto.trim().replace(/\s/g, '').replace(/^R\$/i, '');
+  if (!t) return null;
+  let normal: string;
+  if (t.includes(',')) normal = t.replace(/\./g, '').replace(',', '.');
+  else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(t)) normal = t.replace(/\./g, '');
+  else normal = t;
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(normal)) return NaN;
+  return Number(normal);
+}
+
+/** Número para mostrar dentro de um campo de digitação: vírgula decimal, sem separador de milhar. */
+export const numeroParaCampo = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v).replace('.', ',') : '');

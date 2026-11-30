@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Registro } from '../../shared/tabelas';
 import { sextaFeiraSanta } from '../../regras';
 import { dados, useConexao, useTabela } from '../dados';
-import { BarraSalvar, CampoEditavel, mensagemDeErro, TelaConflito, useEdicao } from '../componentes/Formulario';
+import { BarraSalvar, CampoEditavel, CampoNumero, mensagemDeErro, TelaConflito, useEdicao } from '../componentes/Formulario';
 import { Icone } from '../componentes/Icone';
 import { data, pct, reais } from '../formato';
 
@@ -94,20 +94,15 @@ function CelulaTaxa({ registro }: { registro: Registro }) {
   };
   return (
     <div className={`celula-taxa ${diferente ? 'alterada' : ''} ${edicao.erro ? 'com-erro' : ''}`}>
-      <input
-        type="number"
-        inputMode="decimal"
-        step="0.01"
-        min={0}
-        max={99.99}
-        aria-label={`Taxa ${registro.forma} ${registro.parcelas}x ${registro.carencia || ''}`}
-        value={valor === null || valor === undefined ? '' : String(valor)}
-        disabled={conexao !== 'conectado'}
-        title={edicao.erro ?? (diferente ? `Referência do v84: ${pct(registro.referencia)}` : undefined)}
-        onChange={(e) => edicao.mudar('taxa', e.target.value === '' ? null : Number(e.target.value))}
-        onBlur={salvarSeMudou}
-        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      />
+      <span title={edicao.erro ?? (diferente ? `Referência do v84: ${pct(registro.referencia)}` : undefined)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}>
+        <CampoNumero
+          rotulo={`Taxa ${registro.forma} ${registro.parcelas}x ${registro.carencia || ''}`}
+          valor={valor}
+          desativado={conexao !== 'conectado'}
+          aoMudar={(v) => edicao.mudar('taxa', v)}
+          aoSair={salvarSeMudou}
+        />
+      </span>
       <span className="sufixo">%</span>
       {edicao.estado === 'salvo' && <span className="ok-mini" aria-label="Salvo">✓</span>}
       {edicao.conflito && (

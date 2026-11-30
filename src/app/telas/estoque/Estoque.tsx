@@ -461,7 +461,7 @@ function ImportarCsv({ estoque }: { estoque: DadosEstoque }) {
                 try {
                   for (let i = 0; i < linhas.length; i += 300) {
                     setAndamento(`Importando ${Math.min(i + 300, linhas.length)} de ${linhas.length}…`);
-                    const r = await api<typeof totais>('POST', '/api/estoque/importar-marcenpro', { linhas: linhas.slice(i, i + 300), inicio: i });
+                    const r = await api<typeof totais>('POST', '/api/estoque/importar-marcenpro', { linhas: linhas.slice(i, i + 300), inicio: i }, { tempoLimite: 120_000 });
                     totais.materiais += r.materiais;
                     totais.movimentacoes += r.movimentacoes;
                     totais.ignoradas += r.ignoradas;

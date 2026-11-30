@@ -7,7 +7,7 @@ import { dados, useConexao, useTabela } from '../../dados';
 import { mensagemDeErro } from '../../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina } from '../../componentes/Registro';
 import { GraficoTabela } from '../../componentes/Grafico';
-import { data as dataBr, pct, reais } from '../../formato';
+import { data as dataBr, lerNumero, pct, reais } from '../../formato';
 import { baixarArquivo } from '../../pdf';
 import { hojeEmSaoPaulo, taxaDoPlano } from '../../../regras';
 import { cashFlowForYear } from '../../../regras/nucleo/relatorios';
@@ -334,7 +334,7 @@ function Simulador() {
   const [forma, setForma] = useState<'debito' | 'credito' | 'santander'>('credito');
   const [parcelas, setParcelas] = useState(10);
   const [carencia, setCarencia] = useState(30);
-  const valor = Number(valorTexto.includes(',') ? valorTexto.replace(/\./g, '').replace(',', '.') : valorTexto);
+  const valor = lerNumero(valorTexto) ?? NaN;
   const lista = taxas.lista as unknown as { forma: string; parcelas: number; carencia: number; taxa: number }[];
   const maxParcelas = forma === 'santander' ? 24 : Math.max(1, ...lista.filter((t) => t.forma === 'credito').map((t) => t.parcelas));
   const taxa = taxaDoPlano(lista, forma, forma === 'debito' ? 1 : parcelas, carencia);

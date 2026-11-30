@@ -3,7 +3,7 @@ import type { Registro } from '../../../shared/tabelas';
 import { FORMAS_PAGAMENTO, NOME_FORMA_PAGAMENTO } from '../../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { pct, reais } from '../../formato';
 import { taxaDoPlano } from '../../../regras';
 import { textoParcelas } from '../../../regras/orcamento';
@@ -36,7 +36,6 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
     const taxa = hasFee(f) ? taxaDoPlano(taxas, f, parcelas, carencia) : 0;
     e.salvarValores({ ...mudancas, parcelas, taxa });
   };
-  const numero = (s: string) => (s.trim() === '' ? null : Number(s.replace(',', '.')));
   return (
     <tr onKeyDown={(x) => x.key === 'Enter' && (x.target as HTMLElement).blur()}>
       <td>
@@ -57,15 +56,7 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
       </td>
       <td>
         {v('tipo_valor') !== 'saldo' && (
-          <input
-            aria-label="Valor"
-            type="number"
-            step="any"
-            disabled={off}
-            value={v('valor') == null ? '' : String(v('valor'))}
-            onChange={(x) => e.mudar('valor', numero(x.target.value))}
-            onBlur={() => e.alterados.length && void e.salvar()}
-          />
+          <CampoNumero rotulo="Valor" desativado={off} valor={v('valor')} aoMudar={(n) => e.mudar('valor', n)} aoSair={() => e.alterados.length && void e.salvar()} />
         )}
       </td>
       <td>
@@ -92,15 +83,7 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
       </td>
       <td>
         {hasFee(forma) && (
-          <input
-            aria-label="Taxa (%)"
-            type="number"
-            step="any"
-            disabled={off}
-            value={v('taxa') == null ? '' : String(v('taxa'))}
-            onChange={(x) => e.mudar('taxa', numero(x.target.value))}
-            onBlur={() => e.alterados.length && void e.salvar()}
-          />
+          <CampoNumero rotulo="Taxa (%)" desativado={off} valor={v('taxa')} aoMudar={(n) => e.mudar('taxa', n)} aoSair={() => e.alterados.length && void e.salvar()} />
         )}
       </td>
       <td>

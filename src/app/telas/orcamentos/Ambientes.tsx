@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, TelaConflito, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { combina } from '../../componentes/Registro';
 import { reais } from '../../formato';
 import { itemTotal, normalizeName } from '../../../regras/nucleo/precificacao';
@@ -12,7 +12,6 @@ import { Linhas } from './Editor';
 import { DuplicarAmbiente } from './Duplicar';
 
 const UNIDADE_PADRAO: Record<string, string> = { Materiais: 'unidade', 'Mão de obra': 'hora', Despesas: 'serviço' };
-const numero = (v: string) => (v.trim() === '' ? null : Number(v.replace(',', '.')));
 
 /** Uma linha de item, editável na própria tabela; salva ao sair de cada campo. */
 function LinhaItem({ item, colunas, estoque }: { item: Registro; colunas: ('grupo' | 'perda')[]; estoque?: Registro }) {
@@ -26,7 +25,7 @@ function LinhaItem({ item, colunas, estoque }: { item: Registro; colunas: ('grup
     <input aria-label={rotulo} className={largo ? 'largo-campo' : ''} disabled={off} value={(v(c) as string) ?? ''} onChange={(x) => e.mudar(c, x.target.value)} onBlur={salvar} />
   );
   const num = (c: string, rotulo: string) => (
-    <input aria-label={rotulo} type="number" inputMode="decimal" step="any" disabled={off} value={v(c) === null || v(c) === undefined ? '' : String(v(c))} onChange={(x) => e.mudar(c, numero(x.target.value))} onBlur={salvar} />
+    <CampoNumero rotulo={rotulo} desativado={off} valor={v(c)} aoMudar={(n) => e.mudar(c, n)} aoSair={salvar} />
   );
   const total = itemTotal({ qty: Number(item.quantidade ?? NaN), cost: Number(item.custo_unitario ?? NaN), loss: Number(item.perda ?? 0) });
   const grupo = materialCategory(

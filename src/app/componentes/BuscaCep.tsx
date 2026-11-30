@@ -11,9 +11,12 @@ export function BuscaCep({ cep, valor, mudar }: { cep: unknown; valor: (c: strin
     if (digitos.length !== 8 || digitos === ultimo.current) return;
     ultimo.current = digitos;
     const antes = Object.fromEntries(Object.keys(CAMPOS).map((c) => [c, valor(c)]));
+    // AbortController + setTimeout (AbortSignal.any não existe no Safari antes do iOS 17.4).
     const controle = new AbortController();
+    let saiu = false;
+    const limite = setTimeout(() => controle.abort(), 6000);
     setStatus('Buscando endereço…');
-    fetch(`https://viacep.com.br/ws/${digitos}/json/`, { signal: AbortSignal.any([controle.signal, AbortSignal.timeout(6000)]) })
+    fetch(`https://viacep.com.br/ws/${digitos}/json/`, { signal: controle.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error('indisponível'))))
       .then((d: Record<string, string> & { erro?: boolean }) => {
         if (d.erro) return setStatus('CEP não encontrado. Preencha o endereço à mão.');
@@ -28,8 +31,13 @@ export function BuscaCep({ cep, valor, mudar }: { cep: unknown; valor: (c: strin
         }
         setStatus(preservou ? 'O que foi digitado durante a busca foi mantido.' : d.logradouro ? 'Endereço preenchido. Informe o número.' : 'Cidade e estado preenchidos. Complete o endereço.');
       })
-      .catch(() => !controle.signal.aborted && setStatus('Não foi possível consultar o CEP. Preencha o endereço à mão.'));
-    return () => controle.abort();
+      .catch(() => !saiu && setStatus('Não foi possível consultar o CEP. Preencha o endereço à mão.'))
+      .finally(() => clearTimeout(limite));
+    return () => {
+      saiu = true;
+      clearTimeout(limite);
+      controle.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [digitos]);
   return status ? (

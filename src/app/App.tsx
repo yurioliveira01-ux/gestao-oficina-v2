@@ -26,6 +26,7 @@ import { PosVenda } from './telas/PosVenda';
 import { RelatoriosEquipe } from './telas/RelatoriosEquipe';
 import { Importar } from './telas/Importar';
 import { PRONTAS } from './prontas';
+import { ProtecaoDeTela } from './componentes/ProtecaoDeTela';
 
 type Sessao =
   | { estado: 'carregando' }
@@ -215,7 +216,9 @@ function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; 
         </nav>
         {menuAberto && <div className="sombra so-celular" onClick={() => setMenuAberto(false)} />}
         <main className="conteudo" id="conteudo">
-          <Tela id={atual} usuario={usuario} avisoAccess={modo === 'producao' && !sincroniaAccess} />
+          <ProtecaoDeTela chave={atual}>
+            <Tela id={atual} usuario={usuario} avisoAccess={modo === 'producao' && !sincroniaAccess} />
+          </ProtecaoDeTela>
         </main>
       </div>
       <nav className="barra-inferior so-celular" aria-label="Atalhos">

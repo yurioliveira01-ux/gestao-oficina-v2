@@ -171,7 +171,7 @@ const RODADA = String(Date.now()).slice(-5);
   await yuri.locator('tr', { hasText: dob }).click();
   await yuri.getByRole('heading', { name: dob }).waitFor();
   const custoCadastro = await yuri.locator('#materiais-custo_unitario').inputValue();
-  custoCadastro === '4.8' ? ok('custo do cadastro atualizado para 4,80') : falha('custo do cadastro: ' + custoCadastro);
+  custoCadastro === '4,8' ? ok('custo do cadastro atualizado para 4,80') : falha('custo do cadastro: ' + custoCadastro);
   await yuri.getByText('foto da nota').first().waitFor();
   await foto(yuri, '10-ficha-material');
 

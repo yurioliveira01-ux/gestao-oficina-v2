@@ -223,7 +223,7 @@ export function Importar() {
         const grupos = partes(linhas);
         for (const [i, grupo] of grupos.entries()) {
           setAndamento(`${TABELAS[tabela].rotulo}: parte ${i + 1} de ${grupos.length}…`);
-          const r = await api<Resposta>('POST', `/api/importacao/${tabela}`, { linhas: grupo });
+          const r = await api<Resposta>('POST', `/api/importacao/${tabela}`, { linhas: grupo }, { tempoLimite: 120_000 });
           const a: Resposta = t[tabela]!;
           t[tabela] = { inseridas: a.inseridas + r.inseridas, ja_existiam: a.ja_existiam + r.ja_existiam, atualizadas: a.atualizadas + r.atualizadas, mantidas: a.mantidas + r.mantidas };
           setTotais({ ...t });

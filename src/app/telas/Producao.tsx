@@ -4,7 +4,7 @@ import { ETAPAS_PRODUCAO, TIPOS_DESPESA_EXTRA } from '../../shared/opcoes';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode, useUsuario } from '../sessao';
-import { CampoAuto, mensagemDeErro, useEdicao, TelaConflito } from '../componentes/Formulario';
+import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao, TelaConflito } from '../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina } from '../componentes/Registro';
 import { Anexos } from '../componentes/Anexos';
 import { data, reais } from '../formato';
@@ -184,7 +184,7 @@ function LinhaDespesa({ x }: { x: Registro }) {
   const pode = usePode('despesas_extras');
   const off = !pode.gravar;
   const num = (c: string, r: string) => (
-    <input aria-label={r} type="number" step="any" disabled={off} value={e.valor(c) == null ? '' : String(e.valor(c))} onChange={(v) => e.mudar(c, v.target.value === '' ? null : Number(v.target.value))} onBlur={() => e.alterados.length && void e.salvar()} />
+    <CampoNumero rotulo={r} desativado={off} valor={e.valor(c)} aoMudar={(n) => e.mudar(c, n)} aoSair={() => e.alterados.length && void e.salvar()} />
   );
   const total = cents(itemTotal({ qty: Number(x.quantidade ?? NaN), cost: Number(x.valor_unitario ?? NaN), loss: 0 }));
   return (

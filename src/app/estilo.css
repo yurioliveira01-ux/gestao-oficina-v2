@@ -543,3 +543,4 @@ button.pequeno { min-height: 36px; padding: 6px 12px; font-size: 0.88rem; }
 @media (forced-colors: active) {
   .grafico rect, .grafico path, .chave-barra, .chave-linha, .dica-chave { forced-color-adjust: none; }
 }
+.campo-invalido, input[aria-invalid="true"] { border-color: var(--erro); box-shadow: 0 0 0 1px var(--erro); }

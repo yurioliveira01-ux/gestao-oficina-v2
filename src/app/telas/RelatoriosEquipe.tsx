@@ -7,7 +7,7 @@ import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { mensagemDeErro } from '../componentes/Formulario';
 import { GraficoTabela, Proporcao } from '../componentes/Grafico';
-import { data as dataBr, reais } from '../formato';
+import { data as dataBr, lerNumero, reais } from '../formato';
 import { hojeEmSaoPaulo } from '../../regras';
 import { cents, itemTotal } from '../../regras/nucleo/precificacao';
 import { inMonth, teamPerformance } from '../../regras/nucleo/relatorios';
@@ -31,7 +31,7 @@ function CustoRegular({ equipe, mes, registro, padrao }: { equipe: Registro; mes
   const gravar = async () => {
     editando.current = false;
     const t = texto.trim();
-    const valor = t === '' ? null : Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : t);
+    const valor = lerNumero(t);
     if (valor !== null && !(valor >= 0)) return setErro('Valor inválido.');
     if (valor === atual || (valor === null && atual === undefined)) return;
     setErro(null);

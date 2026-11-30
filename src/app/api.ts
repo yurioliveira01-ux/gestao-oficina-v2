@@ -16,22 +16,31 @@ export class ErroDaApi extends Error {
 }
 
 export class SemConexao extends Error {
-  constructor() {
-    super('Sem conexão com o servidor.');
+  constructor(mensagem = 'Sem conexão com o servidor.') {
+    super(mensagem);
   }
 }
 
-export async function api<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
+/**
+ * Chamada JSON à API. Sem resposta em `tempoLimite` (padrão 30 s, por causa do 4G), desiste com SemConexao:
+ * quem grava deve mandar o próprio código do registro para poder repetir sem duplicar (dados.criarUmaVez).
+ */
+export async function api<T>(metodo: string, caminho: string, corpo?: unknown, opcoes: { tempoLimite?: number } = {}): Promise<T> {
   let resposta: Response;
+  const controle = new AbortController();
+  const limite = setTimeout(() => controle.abort(), opcoes.tempoLimite ?? 30_000);
   try {
     resposta = await fetch(caminho, {
       method: metodo,
       headers: corpo === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: corpo === undefined ? undefined : JSON.stringify(corpo),
       credentials: 'same-origin',
+      signal: controle.signal,
     });
   } catch {
-    throw new SemConexao();
+    throw new SemConexao(controle.signal.aborted ? 'O servidor não respondeu a tempo. Confira a conexão e tente de novo.' : undefined);
+  } finally {
+    clearTimeout(limite);
   }
   const texto = await resposta.text();
   let dados: unknown = null;

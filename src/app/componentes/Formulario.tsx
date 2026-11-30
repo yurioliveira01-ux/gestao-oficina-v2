@@ -6,7 +6,7 @@ import { TABELAS, type Campo, type NomeTabela, type Registro } from '../../share
 import type { RespostaConflito } from '../../shared/api';
 import { dados, useConexao, useTabela } from '../dados';
 import { ErroDaApi } from '../api';
-import { quando, valorLegivel } from '../formato';
+import { lerNumero, numeroParaCampo, quando, valorLegivel } from '../formato';
 import { Icone } from './Icone';
 
 export const iguais = (a: unknown, b: unknown) => {
@@ -154,6 +154,70 @@ export function useEdicao(tabela: NomeTabela, registro: Registro | undefined) {
 
 export type Edicao = ReturnType<typeof useEdicao>;
 
+/**
+ * Campo de número que guarda o texto digitado: aceita vírgula ou ponto ("3,09", "1.500"),
+ * não reescreve o que a pessoa está digitando e só repassa números válidos (vazio = null).
+ * (Um input type="number" controlado reescrevia "3,0" para "3" no meio da digitação: 3,09 virava 39.)
+ */
+export function CampoNumero({
+  valor,
+  aoMudar,
+  inteiro = false,
+  desativado,
+  id,
+  rotulo,
+  placeholder,
+  aoSair,
+  className,
+}: {
+  valor: unknown;
+  aoMudar: (v: number | null) => void;
+  inteiro?: boolean;
+  desativado?: boolean;
+  id?: string;
+  /** aria-label quando não há <label> visível. */
+  rotulo?: string;
+  placeholder?: string;
+  aoSair?: () => void;
+  className?: string;
+}) {
+  const [texto, setTexto] = useState(() => numeroParaCampo(valor));
+  const [focado, setFocado] = useState(false);
+  // Valor mudou de fora (tempo real, conflito resolvido, outro registro): mostra o novo, se não estiver digitando.
+  useEffect(() => {
+    if (!focado) setTexto(numeroParaCampo(valor));
+  }, [valor, focado]);
+  const lido = lerNumero(texto);
+  const invalido = lido !== null && (!Number.isFinite(lido) || (inteiro && !Number.isInteger(lido)));
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode={inteiro ? 'numeric' : 'decimal'}
+      autoComplete="off"
+      aria-label={rotulo}
+      aria-invalid={invalido || undefined}
+      title={invalido ? (inteiro ? 'Use um número inteiro.' : 'Número inválido.') : undefined}
+      className={[className, invalido ? 'campo-invalido' : ''].filter(Boolean).join(' ') || undefined}
+      placeholder={placeholder}
+      value={texto}
+      disabled={desativado}
+      onFocus={() => setFocado(true)}
+      onChange={(e) => {
+        setTexto(e.target.value);
+        const n = lerNumero(e.target.value);
+        if (n === null) aoMudar(null);
+        else if (Number.isFinite(n) && (!inteiro || Number.isInteger(n))) aoMudar(n);
+      }}
+      onBlur={() => {
+        setFocado(false);
+        if (!invalido) setTexto(numeroParaCampo(lido));
+        aoSair?.();
+      }}
+    />
+  );
+}
+
 /** Campo de formulário montado a partir da definição da tabela. */
 export function CampoEditavel({
   tabela,
@@ -211,19 +275,7 @@ export function CampoEditavel({
       </select>
     );
   } else if (campo.tipo === 'inteiro' || campo.tipo === 'decimal') {
-    controle = (
-      <input
-        id={id}
-        type="number"
-        inputMode="decimal"
-        step={campo.tipo === 'inteiro' ? 1 : 'any'}
-        min={campo.min}
-        max={campo.max}
-        value={valor === null || valor === undefined ? '' : String(valor)}
-        disabled={desativado}
-        onChange={(e) => aoMudar(e.target.value === '' ? null : Number(e.target.value))}
-      />
-    );
+    controle = <CampoNumero id={id} valor={valor} inteiro={campo.tipo === 'inteiro'} desativado={desativado} aoMudar={aoMudar} />;
   } else if (campo.tipo === 'data') {
     controle = <input id={id} type="date" value={(valor as string) ?? ''} disabled={desativado} onChange={(e) => aoMudar(e.target.value || null)} />;
   } else if (multilinha) {

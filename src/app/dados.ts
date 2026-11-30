@@ -233,6 +233,22 @@ class Dados {
     return r.registro!;
   }
 
+  /**
+   * Criação que pode ser repetida sem duplicar (rede ruim): o código vem do aparelho. Se a primeira tentativa
+   * já tinha sido gravada (a resposta se perdeu), o servidor responde "já existe" e devolvemos o registro gravado.
+   */
+  async criarUmaVez(nome: NomeTabela, dados: Record<string, unknown>, id: string): Promise<{ registro: Registro; repetido: boolean }> {
+    try {
+      return { registro: await this.criar(nome, dados, id), repetido: false };
+    } catch (e) {
+      if (!(e instanceof ErroDaApi && e.status === 409 && e.corpo.erro === 'ja_existe')) throw e;
+      const r = await api<{ registro: Registro }>('GET', `/api/t/${nome}/${id}`);
+      this.aplicarRegistro(nome, id, r.registro, r.registro.versao);
+      this.avisar();
+      return { registro: r.registro, repetido: true };
+    }
+  }
+
   async alterar(nome: NomeTabela, registro: Registro, dados: Record<string, unknown>) {
     const r = await api<RespostaGravacao>('PATCH', `/api/t/${nome}/${registro.id}`, { versao: registro.versao, dados });
     this.depoisDeGravar(nome, r);
