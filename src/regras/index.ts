@@ -32,14 +32,16 @@ export const percentualParaFracao = (percentual: number) => Math.round(percentua
 
 /** Tabela do Santander no formato do núcleo ([parcela - 1][30/60/90 dias]), a partir das taxas de referência. */
 export function tabelaSantander(taxas: readonly LinhaTaxa[], campo: 'referencia' | 'taxa' = 'referencia'): TabelaSantander {
-  const tabela: number[][] = Array.from({ length: 24 }, () => [NaN, NaN, NaN]);
+  // Célula sem taxa fica vazia (undefined), não NaN: assim o núcleo usa 0 quando o orçamento não financia
+  // pelo Santander (`?? (finance ? NaN : 0)`, como no v84). Com NaN, faltar uma célula zerava o orçamento.
+  const tabela: (number | undefined)[][] = Array.from({ length: 24 }, () => [undefined, undefined, undefined]);
   for (const t of taxas) {
     if (t.forma !== 'santander') continue;
     const coluna = [30, 60, 90].indexOf(t.carencia);
     const valor = t[campo];
     if (coluna >= 0 && t.parcelas >= 1 && t.parcelas <= 24 && typeof valor === 'number') tabela[t.parcelas - 1]![coluna] = percentualParaFracao(valor);
   }
-  return tabela;
+  return tabela as TabelaSantander;
 }
 
 /** Taxa em % para uma forma de pagamento (a cadastrada nas Configurações), ou null se não houver. */

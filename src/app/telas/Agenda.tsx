@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { useUsuario } from '../sessao';
-import { mensagemDeErro } from '../componentes/Formulario';
+import { mensagemDeErro, useTravaDeEnvio } from '../componentes/Formulario';
 import { data } from '../formato';
 import { calendario, hojeEmSaoPaulo } from '../../regras';
 import { criarAgenda } from '../../regras/nucleo/agenda';
@@ -34,6 +34,7 @@ function AjustarTermino({ orcamento }: { orcamento: Registro }) {
 }
 
 function AgendarServico({ equipes }: { equipes: Registro[] }) {
+  const trava = useTravaDeEnvio();
   const [v, setV] = useState({ nome: '', tipo: 'Manutenção', equipe_id: '', data: '', descricao: '' });
   const [erro, setErro] = useState<string | null>(null);
   const [ok, setOk] = useState('');
@@ -43,7 +44,7 @@ function AgendarServico({ equipes }: { equipes: Registro[] }) {
         <strong>Agendar manutenção ou pós-venda</strong>
       </summary>
       <form
-        onSubmit={async (e) => {
+        onSubmit={trava.proteger(async (e) => {
           e.preventDefault();
           setErro(null);
           try {
@@ -53,7 +54,7 @@ function AgendarServico({ equipes }: { equipes: Registro[] }) {
           } catch (err) {
             setErro(mensagemDeErro(err));
           }
-        }}
+        })}
       >
         <div className="grade-campos">
           <label className="campo">
@@ -90,7 +91,9 @@ function AgendarServico({ equipes }: { equipes: Registro[] }) {
         {erro && <p className="erro">{erro}</p>}
         {ok && <p className="sucesso">{ok}</p>}
         <div className="acoes">
-          <button className="primario">Agendar</button>
+          <button className="primario" disabled={trava.enviando}>
+            {trava.enviando ? 'Agendando…' : 'Agendar'}
+          </button>
         </div>
       </form>
     </details>

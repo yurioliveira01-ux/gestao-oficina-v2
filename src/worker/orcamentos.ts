@@ -1,6 +1,7 @@
 // Orçamentos no servidor: numeração (sem repetir) e o cliente que acompanha os projetos da produção.
 
 import { ErroApi } from './conversao';
+import { normalizeName } from '../regras/nucleo/precificacao';
 import { registrarGancho, type Contexto } from './registros';
 import { acompanharCliente } from './producao';
 
@@ -24,6 +25,22 @@ registrarGancho('orcamentos', {
   depois(ctx, acao, registro, anterior) {
     if (acao !== 'alterar' || !registro || !anterior || (registro.cliente_id ?? null) === (anterior.cliente_id ?? null)) return;
     ctx.esperar(acompanharCliente(ctx, registro.id, (anterior.cliente_id as string | null) ?? null, (registro.cliente_id as string | null) ?? null));
+  },
+});
+
+// Ambiente: o cálculo junta os itens pelo nome do ambiente, então dois ambientes com o mesmo nome no mesmo
+// orçamento virariam um só (custo e preço errados). Ao criar ou renomear, o nome não pode repetir.
+registrarGancho('orcamento_ambientes', {
+  async antes(ctx, acao, atual, dados) {
+    if (acao !== 'criar' && !(acao === 'alterar' && 'nome' in dados)) return;
+    const orcamento = (dados.orcamento_id ?? atual?.orcamento_id) as string | undefined;
+    if (!orcamento) return;
+    const nome = normalizeName(dados.nome ?? atual?.nome);
+    const { results } = await ctx.env.DB.prepare('SELECT id, nome FROM orcamento_ambientes WHERE orcamento_id = ? AND excluido_em IS NULL AND id <> ?')
+      .bind(orcamento, atual?.id ?? '')
+      .all<{ id: string; nome: string }>();
+    if (results.some((a) => normalizeName(a.nome) === nome))
+      throw new ErroApi(409, 'nome_repetido', `Já existe um ambiente "${String(dados.nome ?? atual?.nome).trim()}" neste orçamento. Use outro nome.`, { campo: 'nome' });
   },
 });
 

@@ -270,15 +270,132 @@ function publicar(ctx: Contexto, tabela: NomeTabela, acao: Acao, resultado: Resu
  * Avisos de várias criações de uma vez (ex.: duplicar um orçamento): um único recado à sala,
  * com um aviso por registro, e a lista já filtrada para quem pediu (para aplicar na tela na hora).
  */
-export function publicarVarios(ctx: Contexto, mudancas: { tabela: NomeTabela; registro: Registro; seq: number }[]): AvisoMudanca[] {
-  const aviso = (perfil: (typeof PERFIS)[number], m: (typeof mudancas)[number]): AvisoMudanca =>
-    podeLer(perfil, m.tabela)
-      ? { seq: m.seq, tabela: m.tabela, id: m.registro.id, acao: 'criar', versao: m.registro.versao, registro: filtrarRegistro(perfil, m.tabela, m.registro) }
-      : { seq: m.seq };
+export function publicarVarios(
+  ctx: Contexto,
+  mudancas: { tabela: NomeTabela; registro: Registro | null; seq: number; id?: string; acao?: Acao }[],
+): AvisoMudanca[] {
+  const aviso = (perfil: (typeof PERFIS)[number], m: (typeof mudancas)[number]): AvisoMudanca => {
+    if (!podeLer(perfil, m.tabela)) return { seq: m.seq };
+    // Excluído (lixeira) ou fora do que o perfil vê: registro null = tirar da tela.
+    const visivel = m.registro && m.registro.excluido_em === null ? filtrarRegistro(perfil, m.tabela, m.registro) : null;
+    return { seq: m.seq, tabela: m.tabela, id: m.id ?? m.registro?.id, acao: m.acao ?? 'criar', versao: m.registro?.versao, registro: visivel };
+  };
   const porPerfil = Object.fromEntries(PERFIS.map((perfil) => [perfil, mudancas.map((m) => aviso(perfil, m))])) as Record<(typeof PERFIS)[number], AvisoMudanca[]>;
   const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
   ctx.esperar(sala.avisarVarios(porPerfil).catch((e) => console.error('tempo real', e)));
   return porPerfil[ctx.usuario.perfil];
+}
+
+export interface Operacao {
+  acao: 'criar' | 'alterar' | 'excluir';
+  tabela: string;
+  id?: string;
+  versao?: number;
+  dados?: Record<string, unknown>;
+}
+
+/**
+ * Várias gravações numa transação só (ex.: aprovar ambientes e o orçamento; aplicar um modelo de pagamento).
+ * Cada operação passa pelas mesmas conferências da gravação avulsa — permissão, campos, versão, trava,
+ * ganchos — e entra no histórico. Se qualquer uma falhar, nada é gravado. Um registro por operação.
+ * Devolve os avisos de cada mudança (filtrados para quem pediu), para a tela aplicar na hora.
+ */
+export async function gravarJunto(ctx: Contexto, corpo: { operacoes?: unknown }) {
+  const lista = Array.isArray(corpo.operacoes) ? (corpo.operacoes as Record<string, unknown>[]) : null;
+  if (!lista || !lista.length) throw new ErroApi(400, 'sem_operacoes', 'Nada para gravar.');
+  if (lista.length > 60) throw new ErroApi(413, 'operacoes_demais', 'Grave no máximo 60 registros de uma vez.');
+  const momento = agora();
+  const db = ctx.env.DB;
+  const comandos: D1PreparedStatement[] = [];
+  const passos: { tabela: NomeTabela; id: string; acao: Acao; versao: number | null; atual: Registro | null; iCompletar: number; iLer: number }[] = [];
+  const vistos = new Set<string>();
+  for (const op of lista) {
+    const tabela = nomeTabela(String(op?.tabela ?? ''));
+    exigirGravacao(ctx, tabela);
+    const def = TABELAS[tabela] as DefTabela;
+    if (op.acao === 'criar') {
+      if (def.criavel === false) throw new ErroApi(403, 'nao_criavel', `Não é possível criar registros em ${def.rotulo}.`);
+      const id = op.id === undefined ? crypto.randomUUID() : op.id;
+      if (typeof id !== 'string' || !ID_VALIDO.test(id)) throw new ErroApi(422, 'id_invalido', 'Código do registro inválido.');
+      const dados = prepararDados(ctx, tabela, op.dados ?? {}, true);
+      await ganchos[tabela]?.antes?.(ctx, 'criar', null, dados);
+      const nomes = Object.keys(dados);
+      const { inserir, completar } = historico(ctx, tabela, id, 'criar', nomes, momento);
+      comandos.push(
+        db
+          .prepare(
+            `INSERT INTO ${tabela} (id, versao, criado_em, criado_por, alterado_em, alterado_por${nomes.map((n) => ', ' + n).join('')})
+             VALUES (?, 1, ?, ?, ?, ?${nomes.map(() => ', ?').join('')})`,
+          )
+          .bind(id, momento, ctx.usuario.id, momento, ctx.usuario.id, ...nomes.map((n) => dados[n] ?? null)),
+        ...(ganchos[tabela]?.conferencias?.(ctx, 'criar', null, dados, id) ?? []),
+        inserir,
+      );
+      passos.push({ tabela, id, acao: 'criar', versao: null, atual: null, iCompletar: comandos.push(completar) - 1, iLer: comandos.push(db.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id)) - 1 });
+      continue;
+    }
+    if (op.acao !== 'alterar' && op.acao !== 'excluir') throw new ErroApi(400, 'acao_invalida', 'Ação inválida: use criar, alterar ou excluir.');
+    const id = op.id;
+    if (typeof id !== 'string' || !ID_VALIDO.test(id)) throw new ErroApi(422, 'id_invalido', 'Código do registro inválido.');
+    if (vistos.has(`${tabela}:${id}`)) throw new ErroApi(400, 'registro_repetido', 'O mesmo registro apareceu duas vezes.');
+    vistos.add(`${tabela}:${id}`);
+    const versao = versaoDoCorpo(op.versao);
+    const atual = await lerBruto(db, tabela, id);
+    if (!atual || !filtrarRegistro(ctx.usuario.perfil, tabela, atual)) throw new ErroApi(404, 'nao_encontrado', 'Registro não encontrado.');
+    if (atual.versao !== versao || atual.excluido_em !== null) return conflito(ctx, tabela, id, versao);
+    travado(def, atual);
+    if (op.acao === 'alterar') {
+      const dados = prepararDados(ctx, tabela, op.dados, false);
+      await ganchos[tabela]?.antes?.(ctx, 'alterar', atual, dados);
+      const mudados = Object.keys(dados).filter((nome) => !iguais(deBanco(tabela, { [nome]: dados[nome] })[nome], atual[nome]));
+      if (!mudados.length) continue;
+      const { inserir, completar } = historico(ctx, tabela, id, 'alterar', mudados, momento);
+      comandos.push(
+        conferirVersao(ctx, tabela, id, versao, false),
+        inserir,
+        db
+          .prepare(`UPDATE ${tabela} SET ${mudados.map((n) => `${n} = ?`).join(', ')}, versao = versao + 1, alterado_em = ?, alterado_por = ? WHERE id = ? AND versao = ?`)
+          .bind(...mudados.map((n) => dados[n] ?? null), momento, ctx.usuario.id, id, versao),
+        ...(ganchos[tabela]?.conferencias?.(ctx, 'alterar', atual, dados, id) ?? []),
+      );
+      passos.push({ tabela, id, acao: 'alterar', versao, atual, iCompletar: comandos.push(completar) - 1, iLer: comandos.push(db.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id)) - 1 });
+    } else {
+      if (def.excluivel === false) throw new ErroApi(403, 'nao_excluivel', `Registros de ${def.rotulo} não vão para a lixeira.`);
+      await ganchos[tabela]?.antes?.(ctx, 'excluir', atual, {});
+      const { inserir, completar } = historico(ctx, tabela, id, 'excluir', ['excluido_em'], momento);
+      comandos.push(
+        conferirVersao(ctx, tabela, id, versao, false),
+        inserir,
+        db.prepare(`UPDATE ${tabela} SET excluido_em = ?, versao = versao + 1, alterado_em = ?, alterado_por = ? WHERE id = ? AND versao = ?`).bind(momento, momento, ctx.usuario.id, id, versao),
+        ...(ganchos[tabela]?.conferencias?.(ctx, 'excluir', atual, {}, id) ?? []),
+      );
+      passos.push({ tabela, id, acao: 'excluir', versao, atual, iCompletar: comandos.push(completar) - 1, iLer: comandos.push(db.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id)) - 1 });
+    }
+  }
+  if (!passos.length) return { mudancas: [] as AvisoMudanca[] };
+  let resultados: D1Result[];
+  try {
+    resultados = await db.batch(comandos);
+  } catch (e) {
+    if (ehFalhaDeConferencia(e)) {
+      // Alguém gravou num destes registros entre a leitura e a gravação: mostra o conflito do primeiro.
+      for (const p of passos) {
+        if (p.versao === null) continue;
+        const agoraNoBanco = await lerBruto(db, p.tabela, p.id);
+        if (!agoraNoBanco || agoraNoBanco.versao !== p.versao) return conflito(ctx, p.tabela, p.id, p.versao);
+      }
+      throw new ErroApi(409, 'conflito', 'Outra pessoa alterou estes dados ao mesmo tempo. Confira e tente de novo.');
+    }
+    if (ehSaldoInsuficiente(e)) throw new ErroApi(409, 'saldo_insuficiente', 'Saldo insuficiente: com esta operação o estoque do material ficaria negativo.');
+    throw erroDoBanco(e) ?? e;
+  }
+  const feitas = passos.map((p) => {
+    const linha = resultados[p.iLer]?.results?.[0] as Record<string, unknown> | undefined;
+    return { ...p, seq: (resultados[p.iCompletar]?.results?.[0] as { id: number } | undefined)?.id ?? 0, registro: linha ? deBanco(p.tabela, linha) : null };
+  });
+  const mudancas = publicarVarios(ctx, feitas);
+  for (const f of feitas) ganchos[f.tabela]?.depois?.(ctx, f.acao, f.registro, f.atual);
+  return { mudancas };
 }
 
 function depoisDeGravar(ctx: Contexto, tabela: NomeTabela, acao: Acao, resultado: Resultado, anterior: Registro | null, id: string) {

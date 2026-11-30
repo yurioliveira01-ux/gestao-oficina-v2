@@ -218,6 +218,27 @@ export function CampoNumero({
   );
 }
 
+/**
+ * Trava de envio: enquanto um formulário grava, novos toques são ignorados (no 4G, um toque duplo
+ * criava dois registros). `proteger` embrulha o onSubmit; `enviando` desativa o botão.
+ */
+export function useTravaDeEnvio() {
+  const [enviando, setEnviando] = useState(false);
+  const ocupado = useRef(false);
+  const proteger =
+    <E extends { preventDefault(): void }>(f: (e: E) => unknown) =>
+    (e: E) => {
+      if (ocupado.current) return e.preventDefault();
+      ocupado.current = true;
+      setEnviando(true);
+      void Promise.resolve(f(e)).finally(() => {
+        ocupado.current = false;
+        setEnviando(false);
+      });
+    };
+  return { enviando, proteger };
+}
+
 /** Campo de formulário montado a partir da definição da tabela. */
 export function CampoEditavel({
   tabela,

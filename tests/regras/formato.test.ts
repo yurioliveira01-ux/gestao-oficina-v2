@@ -38,3 +38,13 @@ describe('lerNumero', () => {
     expect(lerNumero(numeroParaCampo(1500.5))).toBe(1500.5);
   });
 });
+
+describe('tabela Santander incompleta', () => {
+  it('célula sem taxa fica vazia (não NaN): orçamento sem Santander não perde o valor', async () => {
+    const { tabelaSantander } = await import('../../src/regras');
+    const t = tabelaSantander([{ forma: 'santander', parcelas: 2, carencia: 30, taxa: 3, referencia: 3 }] as never);
+    expect(t[0]![0]).toBeUndefined();
+    expect(t[1]![0]).toBeCloseTo(0.03, 10);
+    expect(t[0]!.some((v) => Number.isNaN(v))).toBe(false);
+  });
+});

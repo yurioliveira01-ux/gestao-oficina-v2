@@ -3,7 +3,7 @@ import { maisRecentes } from '../../ordem';
 import { SITUACOES_ORCAMENTO } from '../../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { mensagemDeErro } from '../../componentes/Formulario';
+import { mensagemDeErro, useTravaDeEnvio } from '../../componentes/Formulario';
 import { SelecaoRef } from '../../componentes/Formulario';
 import { combina, normalizarBusca } from '../../componentes/Registro';
 import { data, reais } from '../../formato';
@@ -15,6 +15,7 @@ export const abrirOrcamento = (id: string | null, aba?: string) => {
 };
 
 function NovoOrcamento() {
+  const trava = useTravaDeEnvio();
   const config = useTabela('configuracoes').lista[0];
   const conexao = useConexao();
   const [nome, setNome] = useState('');
@@ -23,7 +24,7 @@ function NovoOrcamento() {
   return (
     <form
       className="cartao"
-      onSubmit={async (e) => {
+      onSubmit={trava.proteger(async (e) => {
         e.preventDefault();
         setErro(null);
         try {
@@ -47,7 +48,7 @@ function NovoOrcamento() {
         } catch (err) {
           setErro(mensagemDeErro(err));
         }
-      }}
+      })}
     >
       <h2>Novo orçamento</h2>
       <div className="grade-campos">
@@ -62,7 +63,7 @@ function NovoOrcamento() {
       </div>
       {erro && <p className="erro">{erro}</p>}
       <div className="acoes">
-        <button className="primario" disabled={conexao !== 'conectado'}>
+        <button className="primario" disabled={trava.enviando || conexao !== 'conectado'}>
           Criar e adicionar ambientes
         </button>
       </div>

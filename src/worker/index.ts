@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin } from './auth';
 import { ErroApi } from './conversao';
-import { alterar, apagar, criar, excluir, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
+import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
 import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
 import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
 import { sincronizarAccess } from './usuarios';
@@ -156,6 +156,10 @@ app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.p
 app.post('/api/movimentacoes/:id/nota', async (c) => c.json(await enviarNota(contexto(c), c.req.raw, c.req.param('id') ?? '')));
 app.get('/api/movimentacoes/:id/nota', async (c) => baixarNota(contexto(c), c.req.param('id') ?? ''));
 app.post('/api/estoque/importar-marcenpro', exigirAdministrador, async (c) => c.json(await importarMarcenPro(contexto(c), await corpo(c))));
+
+// ---------------------------------------------------------------- várias gravações numa transação
+
+app.post('/api/lote', async (c) => c.json(await gravarJunto(contexto(c), await corpo(c))));
 
 // ---------------------------------------------------------------- orçamentos: duplicar
 

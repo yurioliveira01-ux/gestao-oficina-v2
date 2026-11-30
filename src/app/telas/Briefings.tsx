@@ -3,7 +3,7 @@ import { maisRecentes } from '../ordem';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode } from '../sessao';
-import { mensagemDeErro } from '../componentes/Formulario';
+import { mensagemDeErro, useTravaDeEnvio } from '../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina, normalizarBusca } from '../componentes/Registro';
 import { Anexos } from '../componentes/Anexos';
 import { quando } from '../formato';
@@ -19,6 +19,7 @@ export const abrirBriefing = (id: string | null) => {
 
 /** Anotações por ambiente, com data: o histórico do atendimento de cada ambiente. */
 function Anotacoes({ briefing }: { briefing: Registro }) {
+  const trava = useTravaDeEnvio();
   const notas = useTabela('briefing_notas');
   const pode = usePode('briefing_notas');
   const conexao = useConexao();
@@ -40,7 +41,7 @@ function Anotacoes({ briefing }: { briefing: Registro }) {
       <h2>Anotações por ambiente</h2>
       {pode.gravar && (
         <form
-          onSubmit={async (e) => {
+          onSubmit={trava.proteger(async (e) => {
             e.preventDefault();
             setErro(null);
             try {
@@ -49,7 +50,7 @@ function Anotacoes({ briefing }: { briefing: Registro }) {
             } catch (err) {
               setErro(mensagemDeErro(err));
             }
-          }}
+          })}
         >
           <div className="grade-campos">
             <label className="campo">
@@ -68,7 +69,7 @@ function Anotacoes({ briefing }: { briefing: Registro }) {
           </label>
           {erro && <p className="erro">{erro}</p>}
           <div className="acoes">
-            <button className="primario" disabled={conexao !== 'conectado'}>
+            <button className="primario" disabled={trava.enviando || conexao !== 'conectado'}>
               Registrar anotação
             </button>
           </div>

@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Registro } from '../../shared/tabelas';
 import { sextaFeiraSanta } from '../../regras';
 import { dados, useConexao, useTabela } from '../dados';
-import { BarraSalvar, CampoEditavel, CampoNumero, mensagemDeErro, TelaConflito, useEdicao } from '../componentes/Formulario';
+import { BarraSalvar, CampoEditavel, CampoNumero, mensagemDeErro, TelaConflito, useEdicao, useTravaDeEnvio } from '../componentes/Formulario';
 import { Icone } from '../componentes/Icone';
 import { data, pct, reais } from '../formato';
 
@@ -218,13 +218,14 @@ function EditarFeriado({ registro, aoFechar }: { registro: Registro; aoFechar: (
 }
 
 function NovoFeriado() {
+  const trava = useTravaDeEnvio();
   const conexao = useConexao();
   const [valores, setValores] = useState({ data: '', nome: '', repete_todo_ano: false });
   const [erro, setErro] = useState<string | null>(null);
   return (
     <form
       className="cartao"
-      onSubmit={async (e) => {
+      onSubmit={trava.proteger(async (e) => {
         e.preventDefault();
         setErro(null);
         try {
@@ -233,7 +234,7 @@ function NovoFeriado() {
         } catch (err) {
           setErro(mensagemDeErro(err));
         }
-      }}
+      })}
     >
       <h2>Incluir feriado municipal ou ponto facultativo</h2>
       <div className="grade-campos">
@@ -252,7 +253,7 @@ function NovoFeriado() {
       </div>
       {erro && <p className="erro">{erro}</p>}
       <div className="acoes">
-        <button className="primario" disabled={conexao !== 'conectado'}>
+        <button className="primario" disabled={trava.enviando || conexao !== 'conectado'}>
           Incluir
         </button>
       </div>
@@ -351,6 +352,7 @@ function Integrante({ registro }: { registro: Registro }) {
 }
 
 function CartaoEquipe({ equipe, integrantes }: { equipe: Registro; integrantes: Registro[] }) {
+  const trava = useTravaDeEnvio();
   const edicao = useEdicao('equipes', equipe);
   const conexao = useConexao();
   const [novo, setNovo] = useState('');
@@ -373,7 +375,7 @@ function CartaoEquipe({ equipe, integrantes }: { equipe: Registro; integrantes: 
       </ul>
       <form
         className="linha-adicionar"
-        onSubmit={async (e) => {
+        onSubmit={trava.proteger(async (e) => {
           e.preventDefault();
           if (!novo.trim()) return;
           setErro(null);
@@ -383,10 +385,10 @@ function CartaoEquipe({ equipe, integrantes }: { equipe: Registro; integrantes: 
           } catch (err) {
             setErro(mensagemDeErro(err));
           }
-        }}
+        })}
       >
         <input aria-label={`Novo integrante de ${equipe.nome}`} placeholder="Nome do integrante" value={novo} onChange={(e) => setNovo(e.target.value)} />
-        <button className="secundario" disabled={conexao !== 'conectado'}>
+        <button className="secundario" disabled={trava.enviando || conexao !== 'conectado'}>
           <Icone nome="mais" tamanho={16} /> Incluir
         </button>
       </form>
@@ -396,6 +398,7 @@ function CartaoEquipe({ equipe, integrantes }: { equipe: Registro; integrantes: 
 }
 
 function Equipes() {
+  const trava = useTravaDeEnvio();
   const equipes = useTabela('equipes');
   const integrantes = useTabela('integrantes');
   const conexao = useConexao();
@@ -411,7 +414,7 @@ function Equipes() {
       </div>
       <form
         className="cartao linha-adicionar"
-        onSubmit={async (ev) => {
+        onSubmit={trava.proteger(async (ev) => {
           ev.preventDefault();
           setErro(null);
           try {
@@ -420,10 +423,10 @@ function Equipes() {
           } catch (err) {
             setErro(mensagemDeErro(err));
           }
-        }}
+        })}
       >
         <input aria-label="Nome da nova equipe" placeholder="Nova equipe" value={nova} onChange={(e) => setNova(e.target.value)} required />
-        <button className="secundario" disabled={conexao !== 'conectado'}>
+        <button className="secundario" disabled={trava.enviando || conexao !== 'conectado'}>
           <Icone nome="mais" tamanho={16} /> Criar equipe
         </button>
         {erro && <p className="erro">{erro}</p>}

@@ -25,7 +25,9 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
   const q = o.calc.resultado;
   const salas = o.calc.ambientes.filter((a) => a.key !== '');
   const ambientePorChave = new Map(o.ambientes.map((a) => [normalizeName(a.nome), a]));
-  const [marcados, setMarcados] = useState<Set<string>>(() => new Set(o.ambientes.filter((a) => a.aprovado).map((a) => a.id)));
+  // Só o que a pessoa mudou nesta tela; o resto acompanha o banco (ex.: um colega aprovou outro ambiente).
+  const [mudancas, setMudancas] = useState<Map<string, boolean>>(() => new Map());
+  const marcados = new Set(o.ambientes.filter((a) => (mudancas.has(a.id) ? mudancas.get(a.id) : Boolean(a.aprovado))).map((a) => a.id));
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const situacao = situacaoMostrada(o);
@@ -54,20 +56,29 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
       if (escolhidos.length && !validDeliveryDays(r.prazo_dias_uteis)) throw new Error('Preencha o prazo de entrega em dias úteis antes de aprovar.');
       const vendaDe = (a: (typeof o.ambientes)[number]) => salas.find((s) => s.key === normalizeName(a.nome))?.sale;
       for (const a of escolhidos) if (!a.aprovado && !Number.isFinite(vendaDe(a))) throw new Error(`Calcule o valor do ambiente "${a.nome}" antes de aprovar.`);
+      const operacoes: Parameters<typeof dados.gravarJunto>[0] = [];
       for (const a of o.ambientes) {
         const marcar = marcados.has(a.id);
-        if (marcar && !a.aprovado) await dados.alterar('orcamento_ambientes', a, { aprovado: true, data_aprovacao: hoje, venda_aprovada: vendaDe(a) });
-        if (!marcar && a.aprovado) await dados.alterar('orcamento_ambientes', a, { aprovado: false, data_aprovacao: null, venda_aprovada: null });
+        if (marcar && !a.aprovado) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { aprovado: true, data_aprovacao: hoje, venda_aprovada: vendaDe(a) } });
+        if (!marcar && a.aprovado) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { aprovado: false, data_aprovacao: null, venda_aprovada: null } });
       }
       const datas = [...o.ambientes.filter((a) => marcados.has(a.id) && a.aprovado).map((a) => String(a.data_aprovacao)), ...(escolhidos.some((a) => !a.aprovado) ? [hoje] : [])].sort();
       const todos = escolhidos.length === salas.length;
       const antes = ['Rascunho', 'Enviado', 'Recusado'].includes(String(r.situacao)) ? String(r.situacao) : 'Enviado';
-      await dados.alterar('orcamentos', r, {
-        situacao: !escolhidos.length ? String(r.situacao_antes_aprovacao_parcial ?? 'Enviado') : todos ? 'Aprovado' : 'Parcialmente aprovado',
-        situacao_antes_aprovacao_parcial: !temAprovacao && escolhidos.length ? antes : r.situacao_antes_aprovacao_parcial,
-        data_aprovacao: escolhidos.length ? datas[0] : null,
-        venda_aprovada: null,
+      operacoes.push({
+        acao: 'alterar',
+        tabela: 'orcamentos',
+        registro: r,
+        dados: {
+          situacao: !escolhidos.length ? String(r.situacao_antes_aprovacao_parcial ?? 'Enviado') : todos ? 'Aprovado' : 'Parcialmente aprovado',
+          situacao_antes_aprovacao_parcial: !temAprovacao && escolhidos.length ? antes : r.situacao_antes_aprovacao_parcial,
+          data_aprovacao: escolhidos.length ? datas[0] : null,
+          venda_aprovada: null,
+        },
       });
+      // Ambientes e cabeçalho juntos: ou tudo é gravado, ou nada (antes, uma falha no meio deixava meio aprovado).
+      await dados.gravarJunto(operacoes);
+      setMudancas(new Map());
       setAviso(escolhidos.length ? (todos ? 'Orçamento aprovado.' : 'Aprovação parcial salva.') : 'Aprovação desfeita.');
     });
 
@@ -137,7 +148,7 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
             <label className="campo">
               <span className="campo-rotulo">Mudar situação</span>
               <select
-                disabled={!pode.gravar || conexao !== 'conectado'}
+                disabled={!pode.gravar || ocupado || conexao !== 'conectado'}
                 value={MANUAIS.includes(situacao) ? situacao : ''}
                 onChange={(e) => void executar(() => dados.alterar('orcamentos', r, { situacao: e.target.value }).then(() => undefined))}
               >
@@ -173,10 +184,10 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
                         disabled={!pode.gravar}
                         checked={marcados.has(a.id)}
                         onChange={(e) => {
-                          const n = new Set(marcados);
-                          if (e.target.checked) n.add(a.id);
-                          else n.delete(a.id);
-                          setMarcados(n);
+                          const n = new Map(mudancas);
+                          if (e.target.checked === Boolean(a.aprovado)) n.delete(a.id);
+                          else n.set(a.id, e.target.checked);
+                          setMudancas(n);
                         }}
                       />
                       <span>

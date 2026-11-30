@@ -3,7 +3,7 @@ import type { Registro } from '../../../shared/tabelas';
 import { FORMAS_PAGAMENTO, NOME_FORMA_PAGAMENTO } from '../../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { pct, reais } from '../../formato';
 import { taxaDoPlano } from '../../../regras';
 import { textoParcelas } from '../../../regras/orcamento';
@@ -93,6 +93,9 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
           </button>
         )}
         {e.erro && <span className="erro">{e.erro}</span>}
+        {e.conflito && (
+          <TelaConflito tabela="orcamento_pagamentos" conflito={e.conflito} meus={Object.fromEntries(e.alterados.map((c) => [c, e.valor(c)]))} aoResolver={(r) => void e.resolver(r)} />
+        )}
       </td>
     </tr>
   );
@@ -101,30 +104,45 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
 export function AbaPagamento({ o }: { o: Orcamento }) {
   const pode = usePode('orcamentos');
   const taxas = useTabela('taxas').lista as unknown as Taxas;
+  const conexao = useConexao();
   const [erro, setErro] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
   const r = o.orcamento;
   const q = o.calc.resultado;
   const formato = String(r.pagamento_formato);
-  const acao = (f: () => Promise<unknown>) => () => {
+  const acao = (f: () => Promise<unknown>) => async () => {
+    if (ocupado) return;
     setErro(null);
-    f().catch((e) => setErro(mensagemDeErro(e)));
-  };
-  async function aplicarModelo(chave: string) {
-    for (const p of o.partes) await dados.excluir('orcamento_pagamentos', p);
-    for (const [ordem, p] of MODELOS[chave]!.partes.entries()) {
-      await dados.criar('orcamento_pagamentos', {
-        orcamento_id: r.id,
-        ordem,
-        forma: p.forma,
-        tipo_valor: p.tipo_valor,
-        valor: p.valor,
-        parcelas: p.parcelas ?? 1,
-        carencia: 30,
-        taxa: hasFee(p.forma) ? taxaDoPlano(taxas, p.forma, p.parcelas ?? 1, 30) : 0,
-      });
+    setOcupado(true);
+    try {
+      await f();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
     }
-    await dados.alterar('orcamentos', r, { pagamento_formato: 'partes', pagamento_metodo: chave });
+    setOcupado(false);
+  };
+  /** Troca todas as partes pelas do modelo numa transação só (antes: uma a uma, e um toque duplo duplicava). */
+  function aplicarModelo(chave: string) {
+    return dados.gravarJunto([
+      ...o.partes.map((p) => ({ acao: 'excluir' as const, tabela: 'orcamento_pagamentos' as const, registro: p })),
+      ...MODELOS[chave]!.partes.map((p, ordem) => ({
+        acao: 'criar' as const,
+        tabela: 'orcamento_pagamentos' as const,
+        dados: {
+          orcamento_id: r.id,
+          ordem,
+          forma: p.forma,
+          tipo_valor: p.tipo_valor,
+          valor: p.valor,
+          parcelas: p.parcelas ?? 1,
+          carencia: 30,
+          taxa: hasFee(p.forma) ? taxaDoPlano(taxas, p.forma, p.parcelas ?? 1, 30) : 0,
+        },
+      })),
+      { acao: 'alterar' as const, tabela: 'orcamentos' as const, registro: r, dados: { pagamento_formato: 'partes', pagamento_metodo: chave } },
+    ]);
   }
+  const travado = !pode.gravar || ocupado || conexao !== 'conectado';
   // Formato antigo: a taxa Santander escolhida fica guardada com o plano (como no v84).
   const plano = `${r.santander_parcelas}:${r.santander_carencia}`;
   const taxaSantander = taxaDoPlano(taxas, 'santander', Number(r.santander_parcelas), Number(r.santander_carencia));
@@ -135,12 +153,12 @@ export function AbaPagamento({ o }: { o: Orcamento }) {
       <div className="cartao">
         <h2>Forma de pagamento</h2>
         <div className="alternar">
-          <button className={formato === 'antigo' ? 'primario' : 'secundario'} disabled={!pode.gravar} onClick={acao(() => dados.alterar('orcamentos', r, { pagamento_formato: 'antigo' }))}>
+          <button className={formato === 'antigo' ? 'primario' : 'secundario'} disabled={travado} onClick={acao(() => dados.alterar('orcamentos', r, { pagamento_formato: 'antigo' }))}>
             Cartão e Santander (%)
           </button>
           <button
             className={formato === 'partes' ? 'primario' : 'secundario'}
-            disabled={!pode.gravar}
+            disabled={travado}
             onClick={acao(async () => (o.partes.length ? dados.alterar('orcamentos', r, { pagamento_formato: 'partes' }) : aplicarModelo('vista')))}
           >
             Composto (até 12 partes)
@@ -156,7 +174,7 @@ export function AbaPagamento({ o }: { o: Orcamento }) {
             {pode.gravar && (
               <div className="acoes">
                 {Object.entries(MODELOS).map(([k, m]) => (
-                  <button key={k} className="secundario" onClick={acao(() => aplicarModelo(k))}>
+                  <button key={k} className="secundario" disabled={travado} onClick={acao(() => aplicarModelo(k))}>
                     {m.nome}
                   </button>
                 ))}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao, useTravaDeEnvio } from '../../componentes/Formulario';
 import { combina } from '../../componentes/Registro';
 import { reais } from '../../formato';
 import { itemTotal, normalizeName } from '../../../regras/nucleo/precificacao';
@@ -177,6 +177,7 @@ function Catalogo({ aoEscolher }: { aoEscolher: (m: Registro) => void }) {
 }
 
 export function AbaAmbientes({ o }: { o: Orcamento }) {
+  const trava = useTravaDeEnvio();
   const pode = usePode('orcamento_ambientes');
   const conexao = useConexao();
   const materiais = useTabela('materiais').lista;
@@ -214,7 +215,7 @@ export function AbaAmbientes({ o }: { o: Orcamento }) {
         {pode.gravar && (
           <form
             className="linha-adicionar"
-            onSubmit={async (e) => {
+            onSubmit={trava.proteger(async (e) => {
               e.preventDefault();
               if (!novo.trim()) return;
               setErro(null);
@@ -230,10 +231,10 @@ export function AbaAmbientes({ o }: { o: Orcamento }) {
               } catch (err) {
                 setErro(mensagemDeErro(err));
               }
-            }}
+            })}
           >
             <input aria-label="Nome do novo ambiente" placeholder="Novo ambiente (ex.: Cozinha)" maxLength={80} value={novo} onChange={(e) => setNovo(e.target.value)} />
-            <button className="secundario" disabled={conexao !== 'conectado'}>
+            <button className="secundario" disabled={trava.enviando || conexao !== 'conectado'}>
               Adicionar ambiente
             </button>
           </form>

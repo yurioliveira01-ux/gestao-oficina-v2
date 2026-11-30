@@ -331,6 +331,23 @@ class Dados {
     }
   }
 
+  /**
+   * Várias gravações numa transação só (aprovar ambientes + orçamento, aplicar modelo de pagamento…):
+   * ou todas são gravadas, ou nenhuma. Erros (conflito, permissão) vêm como nas gravações avulsas.
+   */
+  async gravarJunto(
+    operacoes: ({ acao: 'criar'; tabela: NomeTabela; id?: string; dados: Record<string, unknown> } | { acao: 'alterar'; tabela: NomeTabela; registro: Registro; dados: Record<string, unknown> } | { acao: 'excluir'; tabela: NomeTabela; registro: Registro })[],
+  ) {
+    if (!operacoes.length) return;
+    const corpo = operacoes.map((o) =>
+      o.acao === 'criar'
+        ? { acao: 'criar', tabela: o.tabela, id: o.id, dados: o.dados }
+        : { acao: o.acao, tabela: o.tabela, id: o.registro.id, versao: o.registro.versao, ...(o.acao === 'alterar' ? { dados: o.dados } : {}) },
+    );
+    const r = await api<{ mudancas: AvisoMudanca[] }>('POST', '/api/lote', { operacoes: corpo });
+    this.aplicarMudancas(r.mudancas);
+  }
+
   async alterar(nome: NomeTabela, registro: Registro, dados: Record<string, unknown>) {
     const r = await api<RespostaGravacao>('PATCH', `/api/t/${nome}/${registro.id}`, { versao: registro.versao, dados });
     this.depoisDeGravar(nome, r);

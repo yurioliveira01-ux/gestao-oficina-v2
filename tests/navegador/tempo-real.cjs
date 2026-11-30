@@ -81,6 +81,30 @@ const R = String(Date.now()).slice(-5);
     () => falha('cliente excluído continua na lista'),
   );
 
+  // 4. Aprovação: a caixa acompanha a aprovação feita por um colega, e salvar não desfaz a dele.
+  const o = (await api(outra, 'POST', '/api/t/orcamentos', { dados: { nome_projeto: `Aprovação ${R}`, modo_precificacao: 'Multiplicador', multiplicador: 3, imposto: 0, pagamento_formato: 'antigo', situacao: 'Enviado', prazo_dias_uteis: 30 } })).registro;
+  const amb = [];
+  for (const [i, nome] of ['Cozinha', 'Sala'].entries()) {
+    const a = (await api(outra, 'POST', '/api/t/orcamento_ambientes', { dados: { orcamento_id: o.id, nome, ordem: i, aprovado: false } })).registro;
+    await api(outra, 'POST', '/api/t/orcamento_itens', { dados: { orcamento_id: o.id, ambiente_id: a.id, tipo: 'Materiais', nome: 'MDF', unidade: 'un', quantidade: 1, custo_unitario: 100, perda: 0, ordem: i + 1 } });
+    amb.push(a);
+  }
+  await p.goto(B + `/#/orcamentos?id=${o.id}&aba=aprovacao`);
+  const caixa = (nome) => p.locator('.lista-aprovacao label', { hasText: nome }).locator('input');
+  await caixa('Cozinha').waitFor();
+  // A colega aprova a Cozinha por outro aparelho.
+  const coz = (await api(outra, "GET", `/api/t/orcamento_ambientes/${amb[0].id}`)).registro;
+  await api(outra, "PATCH", `/api/t/orcamento_ambientes/${coz.id}`, { versao: coz.versao, dados: { aprovado: true, data_aprovacao: "2026-11-30", venda_aprovada: 500 } });
+  await p.waitForFunction(() => document.querySelector('.lista-aprovacao input')?.checked === true, null, { timeout: 8000 }).then(
+    () => ok('a caixa da Cozinha marcou sozinha quando a colega aprovou'),
+    () => falha('a caixa não acompanhou a aprovação da colega'),
+  );
+  await caixa('Sala').check();
+  await p.getByRole('button', { name: 'Salvar aprovação' }).click();
+  await p.getByText('Orçamento aprovado.').waitFor({ timeout: 8000 }).catch(async () => console.log('     aviso na tela:', await p.locator('.aviso-colega').last().innerText().catch(() => '—')));
+  const depois = (await api(outra, 'GET', '/api/t/orcamento_ambientes')).registros.filter((a) => a.orcamento_id === o.id);
+  depois.every((a) => a.aprovado === true) ? ok('salvar aprovou a Sala sem desfazer a Cozinha da colega') : falha('aprovações depois de salvar: ' + JSON.stringify(depois.map((a) => [a.nome, a.aprovado])));
+
   await browser.close();
 })().catch((e) => {
   console.error(e);
