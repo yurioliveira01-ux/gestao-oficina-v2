@@ -5,3 +5,11 @@ dist/
 *.log
 .DS_Store
 /test-results/
+# Backups com dados de clientes nunca entram no repositório.
+backup*.json
+*backup*.json
+*.sql.gz
+.env*
+.dev.vars.*
+!.dev.vars.exemplo
+playwright-report/

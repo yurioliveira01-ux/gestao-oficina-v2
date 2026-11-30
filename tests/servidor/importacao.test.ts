@@ -95,3 +95,71 @@ describe('importação do backup do v84', () => {
     expect(invalido.status).toBe(422);
   });
 });
+
+describe('reimportação com algo apagado no v84', () => {
+  const comTres = (b: any) => {
+    const p = b.projects[0];
+    p.items.push({ id: 'it-3', kind: 'Mão de obra', room: 'Cozinha', name: 'Montagem', unit: 'h', qty: 8, cost: 50, loss: 0 });
+    b.projects[1].payment.composition.push({ method: 'entrega', unit: 'amount', value: 1000, rate: null, installments: 1, grace: 30 });
+  };
+  const semOPrimeiro = (b: any) => {
+    comTres(b);
+    b.projects[0].items.shift(); // apagado no v84: o primeiro da lista
+    b.projects[1].payment.composition.shift(); // e a primeira parte do pagamento
+  };
+  const ativos = async (tabela: string, orcamento: string) =>
+    (await env.DB.prepare(`SELECT * FROM ${tabela} WHERE orcamento_id = ? AND excluido_em IS NULL`).bind(orcamento).all<any>()).results;
+
+  it('o que sumiu no v84 vai para a lixeira; nada repetido; o total volta a bater com o v84', async () => {
+    const um = await importar(YURI, comTres);
+    expect(um.status).toBe(200);
+    const orc = um.r.tabelas.orcamentos[0]!.id as string;
+    const orc2 = um.r.tabelas.orcamentos[1]!.id as string;
+    expect(await ativos('orcamento_itens', orc)).toHaveLength(3);
+    expect(await ativos('orcamento_pagamentos', orc2)).toHaveLength(3);
+
+    const dois = await importar(YURI, semOPrimeiro);
+    expect(dois.status).toBe(200);
+    const { codigosDoBackup } = await import('../../src/regras/importacao');
+    const limpeza = await chamar(YURI, 'POST', '/api/importacao/limpar', codigosDoBackup(dois.r));
+    expect(limpeza.status, JSON.stringify(limpeza.corpo)).toBe(200);
+    expect(limpeza.corpo.total).toBeGreaterThan(0);
+
+    const itens = await ativos('orcamento_itens', orc);
+    expect(itens.map((i) => i.nome).sort()).toEqual(['MDF', 'Montagem']);
+    const partes = await ativos('orcamento_pagamentos', orc2);
+    expect(partes).toHaveLength(2);
+    // O orçamento recalculado do banco tem o mesmo valor que o v84 calcula para o backup novo.
+    const { calcularOrcamento } = await import('../../src/regras/orcamento');
+    const { deBanco } = await import('../../src/worker/conversao');
+    const o = deBanco('orcamentos', (await env.DB.prepare('SELECT * FROM orcamentos WHERE id = ?').bind(orc).first<any>())!);
+    const calc = calcularOrcamento(
+      { orcamento: o, ambientes: (await ativos('orcamento_ambientes', orc)).map((x) => deBanco('orcamento_ambientes', x)), itens: itens.map((x) => deBanco('orcamento_itens', x)), partes: [], equipe: 'W&D' } as never,
+      catalogo.rates as number[][],
+      { allowMissingLabels: true },
+    );
+    const esperado = dois.r.conferencia.orcamentos.find((c: any) => c.id === orc)!;
+    expect(calc.resultado.sale).toBe(esperado.vendaV84);
+    // A lixeira tem os removidos e o histórico diz por quê.
+    const h = await env.DB.prepare("SELECT usuario_nome FROM historico WHERE acao = 'excluir' AND tabela = 'orcamento_itens' LIMIT 1").first<{ usuario_nome: string }>();
+    expect(h!.usuario_nome).toContain('apagado no v84');
+    // Limpar de novo não muda nada.
+    expect((await chamar(YURI, 'POST', '/api/importacao/limpar', codigosDoBackup(dois.r))).corpo.total).toBe(0);
+  });
+
+  it('o que foi editado no sistema novo fica, e o orçamento vem na lista para conferir', async () => {
+    const um = await importar(YURI, comTres);
+    const orc = um.r.tabelas.orcamentos[0]!.id as string;
+    const [primeiro] = (await ativos('orcamento_itens', orc)).filter((i) => i.nome === 'Dobradiça');
+    await chamar(YURI, 'PATCH', `/api/t/orcamento_itens/${primeiro.id}`, { versao: primeiro.versao, dados: { quantidade: 12 } });
+    const dois = await importar(YURI, semOPrimeiro);
+    const { codigosDoBackup } = await import('../../src/regras/importacao');
+    const limpeza = await chamar(YURI, 'POST', '/api/importacao/limpar', codigosDoBackup(dois.r));
+    expect(limpeza.corpo.orcamentos_para_conferir).toContain(orc);
+    expect((await ativos('orcamento_itens', orc)).some((i) => i.id === primeiro.id)).toBe(true);
+  });
+
+  it('só administradores', async () => {
+    expect((await chamar(TAINA, 'POST', '/api/importacao/limpar', { orcamentos: [] })).status).toBe(403);
+  });
+});

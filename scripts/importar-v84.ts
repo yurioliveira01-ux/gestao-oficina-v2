@@ -11,8 +11,8 @@
 // Só imprime contagens e totais, nunca dados de clientes.
 
 import { readFileSync } from 'node:fs';
-import { converterBackup, ORDEM_IMPORTACAO } from '../src/regras/importacao';
-import { importarLinhas } from '../src/worker/importacao';
+import { codigosDoBackup, converterBackup, ORDEM_IMPORTACAO } from '../src/regras/importacao';
+import { importarLinhas, limparRemovidosNoV84 } from '../src/worker/importacao';
 import { atualizarEmLote, type Contexto } from '../src/worker/registros';
 import { deBanco } from '../src/worker/conversao';
 import { calcularOrcamento } from '../src/regras/orcamento';
@@ -128,6 +128,9 @@ async function main() {
     }
     console.log(`${t}: novos ${total.inseridas} · atualizados ${total.atualizadas} · iguais ${total.ja_existiam} · editados no sistema novo ${total.mantidas}`);
   }
+  // O que foi apagado no v84 desde a última importação vai para a lixeira (só o nunca editado aqui).
+  const limpeza = await limparRemovidosNoV84(ctx, codigosDoBackup(r));
+  console.log(`apagados no v84 → lixeira: ${JSON.stringify(limpeza.removidos)} · orçamentos com partes editadas aqui (conferir): ${limpeza.orcamentos_para_conferir.length}`);
   // Padrões da empresa: só se ninguém editou as Configurações no sistema novo.
   if (Object.keys(r.configuracoes).length) {
     const cfg = await atualizarEmLote(ctx, 'configuracoes', [{ id: 'empresa', ...r.configuracoes }], 'importação do v84');

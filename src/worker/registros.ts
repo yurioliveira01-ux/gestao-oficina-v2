@@ -51,7 +51,7 @@ function colunas(tabela: NomeTabela): string[] {
 }
 
 /** Expressão SQL que copia a linha inteira como JSON (usada no histórico). */
-function fotoSql(tabela: NomeTabela): string {
+export function fotoSql(tabela: NomeTabela): string {
   return `json_object(${colunas(tabela).map((c) => `'${c}', ${c}`).join(', ')})`;
 }
 

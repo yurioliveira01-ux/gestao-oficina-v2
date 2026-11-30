@@ -120,6 +120,25 @@ https://gestao-oficina.oficina-moveis.workers.dev, protegida pelo Cloudflare Acc
 Sem o token, o sistema funciona igual: o servidor continua barrando quem não está na tabela de
 usuários; só o grupo do Access deixa de ser atualizado sozinho.
 
+## Publicar uma versão nova e desfazer
+
+`npm run publicar` faz, nesta ordem, e para no primeiro erro:
+
+1. confere tipos e roda todos os testes (`--sem-testes` pula, só em emergência);
+2. monta o app e o Worker;
+3. mostra o **ponto de restauração do banco** (marcador da volta no tempo do D1) de antes da publicação;
+4. aplica as migrações novas do banco e publica o Worker;
+5. mostra os comandos para desfazer.
+
+Para desfazer:
+
+- **só o código** (o mais comum): `npx wrangler rollback --config dist/publicar/wrangler.json` volta o
+  Worker para a versão anterior. As migrações deste projeto só acrescentam colunas e índices, então o
+  código anterior continua funcionando com o banco novo.
+- **o banco** (só se uma migração estragou dados): `npx wrangler d1 time-travel restore oficina
+  --bookmark=<marcador mostrado na publicação> --config dist/publicar/wrangler.json`. Volta o banco inteiro
+  àquele instante — o que foi gravado depois se perde.
+
 ## Cópias e volta no tempo
 
 - Toda segunda-feira às 3h (São Paulo) uma cópia completa vai para o R2 (`backups/`), com download

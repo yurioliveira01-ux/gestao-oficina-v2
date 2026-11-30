@@ -10,7 +10,7 @@ import { mensagemDeErro } from '../componentes/Formulario';
 import { reais } from '../formato';
 import { hojeEmSaoPaulo, tabelaSantander } from '../../regras';
 import { saldos } from '../../regras/estoque';
-import { converterBackup, ORDEM_IMPORTACAO, type ResultadoImportacao, type TabelaImportada } from '../../regras/importacao';
+import { codigosDoBackup, converterBackup, ORDEM_IMPORTACAO, type ResultadoImportacao, type TabelaImportada } from '../../regras/importacao';
 import { useOrcamentos } from './orcamentos/dados';
 import { vendaAprovada } from './financeiro/dados';
 
@@ -183,6 +183,7 @@ export function Importar() {
   const [andamento, setAndamento] = useState<string | null>(null);
   const [totais, setTotais] = useState<Totais | null>(null);
   const [concluida, setConcluida] = useState(false);
+  const [limpeza, setLimpeza] = useState<{ total: number; removidos: Record<string, number>; orcamentos_para_conferir: string[] } | null>(null);
   const empresa = configuracoes.lista.find((c) => c.id === 'empresa');
   const diferencasConfig = useMemo(
     () => (resultado && empresa ? Object.entries(resultado.configuracoes).filter(([k, v]) => empresa[k] !== v) : []),
@@ -229,6 +230,9 @@ export function Importar() {
           setTotais({ ...t });
         }
       }
+      // O que foi apagado no v84 desde a última importação (itens, partes do pagamento, ambientes) vai para a lixeira.
+      setAndamento('Conferindo o que foi apagado no v84…');
+      setLimpeza(await api('POST', '/api/importacao/limpar', codigosDoBackup(resultado), { tempoLimite: 120_000 }));
       if (aplicarPadroes && empresa && diferencasConfig.length) {
         setAndamento('Padrões da empresa…');
         await dados.alterar('configuracoes', empresa, Object.fromEntries(diferencasConfig));
@@ -328,6 +332,29 @@ export function Importar() {
               {andamento && <span className="fino">{andamento}</span>}
             </div>
           </div>
+          {concluida && limpeza && (limpeza.total > 0 || limpeza.orcamentos_para_conferir.length > 0) && (
+            <div className="cartao">
+              <h2>Apagado no v84 desde a última importação</h2>
+              {limpeza.total > 0 && (
+                <p>
+                  {limpeza.removidos.orcamento_itens ?? 0} item(ns), {limpeza.removidos.orcamento_pagamentos ?? 0} parte(s) do pagamento e {limpeza.removidos.orcamento_ambientes ?? 0}{' '}
+                  ambiente(s) que não existem mais no v84 foram para a Lixeira (dá para restaurar).
+                </p>
+              )}
+              {limpeza.orcamentos_para_conferir.length > 0 && (
+                <>
+                  <p className="fino">Estes orçamentos têm partes editadas no sistema novo, que foram mantidas. Confira se não ficou nada repetido:</p>
+                  <ul>
+                    {limpeza.orcamentos_para_conferir.map((id) => (
+                      <li key={id}>
+                        <a href={`#/orcamentos?id=${id}&aba=ambientes`}>{String(resultado.tabelas.orcamentos.find((o) => o.id === id)?.nome_projeto ?? id)}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          )}
           {concluida && <ConferenciaDepois r={resultado} />}
           {concluida && (
             <div className="cartao">

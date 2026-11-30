@@ -11,7 +11,7 @@ import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './b
 import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
 import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
-import { importarLinhas, originalDoV84 } from './importacao';
+import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
 import './orcamentos'; // ganchos: número do orçamento, cliente que acompanha a produção
@@ -168,6 +168,7 @@ app.post('/api/orcamento_ambientes/:id/duplicar', async (c) => c.json(await dupl
 
 // ---------------------------------------------------------------- importação do v84
 
+app.post('/api/importacao/limpar', exigirAdministrador, async (c) => c.json(await limparRemovidosNoV84(contexto(c), await corpo(c))));
 app.post('/api/importacao/:tabela', exigirAdministrador, async (c) => c.json(await importarLinhas(contexto(c), c.req.param('tabela') ?? '', await corpo(c))));
 app.get('/api/v84/original/:registro', exigirAdministrador, async (c) => c.json({ registro: await originalDoV84(contexto(c), c.req.param('registro') ?? '') }));
 

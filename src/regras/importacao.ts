@@ -145,6 +145,15 @@ export function momentosDeOrdem(registros: Obj[], data: (x: Obj) => unknown, mai
   return saida;
 }
 
+/** Partes de um orçamento que a reimportação sincroniza (o que sumiu no v84 vai para a lixeira). */
+export const FILHOS_DO_ORCAMENTO = ['orcamento_ambientes', 'orcamento_itens', 'orcamento_pagamentos'] as const;
+
+/** Códigos que vieram no backup, por tabela: a limpeza depois da reimportação compara com o banco. */
+export function codigosDoBackup(r: { tabelas: Record<string, { id?: unknown }[]> }) {
+  const ids = (t: string) => (r.tabelas[t] ?? []).map((l) => String(l.id));
+  return { orcamentos: ids('orcamentos'), ...Object.fromEntries(FILHOS_DO_ORCAMENTO.map((t) => [t, ids(t)])) } as Record<'orcamentos' | (typeof FILHOS_DO_ORCAMENTO)[number], string[]>;
+}
+
 /** Etapas de produção do v84 que mudaram de nome (decidido em 26/11/2026). */
 export const ETAPAS_V84: Record<string, string> = { 'Planejamento e projeto': 'Projeto executivo', Produção: 'Fabricação' };
 

@@ -30,6 +30,22 @@ const TIPOS = {
   txt: 'text/plain; charset=utf-8',
 };
 
+// 0. Antes de tudo: tipos e testes. A migração do banco não tem volta automática; se o código não estiver
+//    pronto, nada sai daqui (antes, a migração era aplicada e só depois o resto era conferido).
+//    `--sem-testes` pula essa etapa (só em emergência).
+const semTestes = process.argv.includes('--sem-testes');
+const soPreparar = process.argv.includes('--so-preparar');
+try {
+  const pendentes = execFileSync('git', ['status', '--porcelain'], { cwd: raiz, encoding: 'utf8' }).trim();
+  if (pendentes) console.warn(`\n⚠ Há alterações não registradas no git (${pendentes.split('\n').length} arquivo(s)); a versão publicada não terá um commit exato.\n`);
+} catch {
+  // sem git: segue
+}
+if (!semTestes && !soPreparar) {
+  execFileSync('npm', ['run', 'verificar'], { cwd: raiz, stdio: 'inherit' });
+  npx(['vitest', 'run']);
+}
+
 // 1. Build do app e do Worker.
 npx(['vite', 'build']);
 
@@ -111,8 +127,23 @@ writeFileSync(join(saida, 'wrangler.json'), JSON.stringify(config, null, 2));
 rmSync(join(raiz, '.wrangler', 'deploy', 'config.json'), { force: true });
 
 console.log(`\n${entradas.length} arquivos do app embutidos no Worker.`);
-if (process.argv.includes('--so-preparar')) process.exit(0);
+if (soPreparar) process.exit(0);
 
-// 5. Migrações do banco e publicação.
-npx(['wrangler', 'd1', 'migrations', 'apply', 'oficina', '--remote', '--config', join(saida, 'wrangler.json')]);
-npx(['wrangler', 'deploy', '--config', join(saida, 'wrangler.json')]);
+// 5. Ponto de restauração do banco (volta no tempo do D1), migrações e publicação.
+const configPublicar = join(saida, 'wrangler.json');
+let marcador = '';
+try {
+  const info = execFileSync('npx', ['wrangler', 'd1', 'time-travel', 'info', 'oficina', '--config', configPublicar], { cwd: raiz, encoding: 'utf8' });
+  marcador = /bookmark is '([^']+)'/.exec(info)?.[1] ?? '';
+} catch {
+  // sem acesso à volta no tempo: segue, mas avisa no fim
+}
+console.log(marcador ? `\nPonto de restauração do banco antes desta publicação: ${marcador}\n` : '\n⚠ Não consegui ler o ponto de restauração do banco.\n');
+npx(['wrangler', 'd1', 'migrations', 'apply', 'oficina', '--remote', '--config', configPublicar]);
+npx(['wrangler', 'deploy', '--config', configPublicar]);
+console.log(`
+Publicado. Para desfazer:
+  código:  npx wrangler rollback --config ${relative(raiz, configPublicar)}
+  banco:   ${marcador ? `npx wrangler d1 time-travel restore oficina --bookmark=${marcador} --config ${relative(raiz, configPublicar)}` : 'npx wrangler d1 time-travel restore oficina --timestamp=<antes da publicação>'}
+           (volta o banco inteiro àquele instante: o que foi gravado depois se perde; use só se a migração deu errado)
+`);
