@@ -14,6 +14,7 @@ import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
 import { importarLinhas, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
+import './orcamentos'; // ganchos: número do orçamento, cliente que acompanha a produção
 import type { RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
@@ -32,6 +33,27 @@ app.use('/api/*', async (c, next) => {
   await next();
   c.header('Cache-Control', 'no-store');
   c.header('X-Content-Type-Options', 'nosniff');
+});
+
+/**
+ * Proteção contra pedido forjado por outro site (CSRF): quando o navegador informa a origem (Origin),
+ * ela tem de ser este mesmo endereço; e quem grava manda JSON — formulários de outro site (texto,
+ * form-urlencoded, multipart) são recusados. As rotas de envio de arquivo ficam só com a conferência da origem.
+ */
+const ROTA_DE_ARQUIVO = /^\/api\/(briefings\/[^/]+\/anexos\/[^/]+|movimentacoes\/[^/]+\/nota)$/;
+const TIPOS_DE_FORMULARIO = new Set(['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']);
+export function conferirOrigem(req: Request) {
+  const origem = req.headers.get('Origin');
+  if (origem && origem !== new URL(req.url).origin) throw new ErroApi(403, 'origem_invalida', 'Pedido recusado: veio de outro endereço.');
+}
+app.use('/api/*', async (c, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+    conferirOrigem(c.req.raw);
+    const tipo = (c.req.header('Content-Type') ?? '').split(';')[0]!.trim().toLowerCase();
+    if (!ROTA_DE_ARQUIVO.test(c.req.path) && (TIPOS_DE_FORMULARIO.has(tipo) || (tipo && tipo !== 'application/json')))
+      throw new ErroApi(415, 'tipo_invalido', 'Envie os dados em JSON.');
+  }
+  await next();
 });
 
 app.use('/api/*', exigirLogin);
@@ -65,6 +87,8 @@ app.get('/api/eu', (c) =>
 
 app.get('/api/tempo-real', async (c) => {
   if (c.req.header('Upgrade') !== 'websocket') throw new ErroApi(400, 'esperava_websocket', 'Use uma conexão WebSocket.');
+  // O navegador sempre manda a origem no WebSocket: de outro site, recusa (o cookie do Access iria junto).
+  conferirOrigem(c.req.raw);
   const usuario = c.get('usuario');
   const cabecalhos = new Headers(c.req.raw.headers);
   cabecalhos.set('X-Usuario-Id', usuario.id);

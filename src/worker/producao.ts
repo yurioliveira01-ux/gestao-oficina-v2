@@ -14,13 +14,6 @@ registrarGancho('producao', {
   },
 });
 
-registrarGancho('orcamentos', {
-  depois(ctx, acao, registro, anterior) {
-    if (acao !== 'alterar' || !registro || !anterior || (registro.cliente_id ?? null) === (anterior.cliente_id ?? null)) return;
-    ctx.esperar(acompanharCliente(ctx, registro.id, (anterior.cliente_id as string | null) ?? null, (registro.cliente_id as string | null) ?? null));
-  },
-});
-
 /** Leva o novo cliente do orçamento aos projetos ligados que estavam com o cliente antigo (ou sem cliente). */
 export async function acompanharCliente(ctx: Contexto, orcamentoId: string, antigo: string | null, novo: string | null) {
   const { results } = await ctx.env.DB.prepare(

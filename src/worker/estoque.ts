@@ -3,8 +3,8 @@
 
 import type { Registro } from '../shared/tabelas';
 import type { Acao } from '../shared/api';
-import { ErroApi } from './conversao';
-import { alterar, inserirEmLote, obter, registrarGancho, type Contexto } from './registros';
+import { ErroApi, erroDoBanco } from './conversao';
+import { alterar, comandosDeInsercao, exigirGravacao, obter, registrarGancho, type Contexto } from './registros';
 import {
   FOLGA,
   MOTIVO_SALDO_INICIAL,
@@ -120,17 +120,24 @@ export async function enviarNota(ctx: Contexto, req: Request, id: string) {
   const tamanho = Number(req.headers.get('Content-Length'));
   if (!Number.isFinite(tamanho) || tamanho <= 0 || !req.body) throw new ErroApi(400, 'arquivo_vazio', 'A foto está vazia.');
   if (tamanho > LIMITE_FOTO) throw new ErroApi(413, 'arquivo_grande', 'O limite é de 15 MB por foto.');
+  // Antes de subir o arquivo: quem não pode gravar movimentações (vendas) ou está com a versão velha na tela
+  // recebe a resposta na hora, sem mandar até 15 MB para o armazenamento à toa.
+  exigirGravacao(ctx, 'movimentacoes');
+  const versao = Number(req.headers.get('X-Versao'));
+  if (!Number.isInteger(versao) || versao < 1) throw new ErroApi(400, 'versao_invalida', 'Informe a versão do registro.');
   const atual = await obter(ctx, 'movimentacoes', id);
   if (atual.sentido !== 'entrada') throw new ErroApi(422, 'so_entrada', 'A nota só vale para entradas.');
+  if (atual.versao !== versao) return alterar(ctx, 'movimentacoes', id, { versao, dados: {} }); // devolve a tela de conflito
   const chave = `notas/${id}/${crypto.randomUUID()}.${TIPOS_FOTO[tipo]}`;
   await ctx.env.ARQUIVOS.put(chave, req.body, { httpMetadata: { contentType: tipo } });
+  const apagar = (k: string) => ctx.env.ARQUIVOS.delete(k).catch((e) => console.error('não apagou do R2', k, e));
   try {
-    const r = await alterar(ctx, 'movimentacoes', id, { versao: Number(req.headers.get('X-Versao')), dados: {} }, { nota_foto: chave });
+    const r = await alterar(ctx, 'movimentacoes', id, { versao, dados: {} }, { nota_foto: chave });
     const anterior = String(atual.nota_foto ?? '');
-    if (anterior && anterior !== chave) ctx.esperar(ctx.env.ARQUIVOS.delete(anterior).catch(() => {}));
+    if (anterior && anterior !== chave) ctx.esperar(apagar(anterior));
     return r;
   } catch (e) {
-    await ctx.env.ARQUIVOS.delete(chave).catch(() => {});
+    await apagar(chave);
     throw e;
   }
 }
@@ -144,7 +151,8 @@ export async function baixarNota(ctx: Contexto, id: string) {
     headers: {
       'Content-Type': objeto.httpMetadata?.contentType ?? 'application/octet-stream',
       'Content-Disposition': `inline; filename="nota-${id}.${chave.split('.').pop()}"`,
-      'Cache-Control': 'private, max-age=3600',
+      // Sem cache: a foto trocada aparece na hora (a URL é sempre a mesma).
+      'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
     },
@@ -205,7 +213,25 @@ export async function importarMarcenPro(ctx: Contexto, corpo: Record<string, unk
       custo_unitario: l.custo,
       motivo: MOTIVO_SALDO_INICIAL,
     }));
-  await inserirEmLote(ctx, 'materiais', materiais, 'importação do MarcenPro');
-  await inserirEmLote(ctx, 'movimentacoes', movimentacoes, 'importação do MarcenPro');
+  // Materiais e saldos iniciais numa transação só: se algo falha, nada fica gravado e dá para repetir o trecho
+  // (antes, os materiais ficavam e, na repetição, o saldo inicial nunca era criado).
+  const momento = new Date().toISOString();
+  const origem = 'importação do MarcenPro';
+  const comandos = [
+    ...comandosDeInsercao(ctx, 'materiais', materiais, origem, momento).grupos.flat(),
+    ...comandosDeInsercao(ctx, 'movimentacoes', movimentacoes, origem, momento).grupos.flat(),
+  ];
+  if (comandos.length) {
+    let resultados: D1Result[];
+    try {
+      resultados = await ctx.env.DB.batch(comandos);
+    } catch (e) {
+      throw erroDoBanco(e) ?? e;
+    }
+    let ultimo = 0;
+    for (const r of resultados) for (const l of (r.results ?? []) as { id?: number }[]) ultimo = Math.max(ultimo, Number(l.id) || 0);
+    const sala = ctx.env.SALA.get(ctx.env.SALA.idFromName('oficina'));
+    ctx.esperar(sala.recarregar(['materiais', 'movimentacoes'], ultimo).catch((e) => console.error('tempo real', e)));
+  }
   return { materiais: materiais.length, movimentacoes: movimentacoes.length, ignoradas };
 }

@@ -412,6 +412,9 @@ export async function apagar(ctx: Contexto, tabela: NomeTabela, id: string, corp
     conferirVersao(ctx, tabela, id, versao, true),
     inserir,
     ctx.env.DB.prepare(`DELETE FROM ${tabela} WHERE id = ? AND versao = ?`).bind(id, versao),
+    // LGPD: "apagar de vez" também apaga os dados guardados no histórico (fica só quem fez o quê e quando).
+    // Fica antes de `completar`, que depende de last_insert_rowid() (um UPDATE não o altera).
+    ctx.env.DB.prepare('UPDATE historico SET antes = NULL, depois = NULL WHERE tabela = ? AND registro_id = ?').bind(tabela, id),
     completar,
     ctx.env.DB.prepare(`SELECT * FROM ${tabela} WHERE id = ?`).bind(id),
   ]);

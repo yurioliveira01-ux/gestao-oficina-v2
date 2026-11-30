@@ -4,7 +4,7 @@ import { TABELAS, type Campo, type NomeTabela, type Registro } from '../shared/t
 
 export class ErroApi extends Error {
   constructor(
-    readonly status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 422 | 500 | 503,
+    readonly status: 400 | 401 | 403 | 404 | 409 | 410 | 413 | 415 | 422 | 500 | 503,
     readonly codigo: string,
     mensagem: string,
     readonly extra: Record<string, unknown> = {},
@@ -112,6 +112,8 @@ export function erroDoBanco(e: unknown): ErroApi | null {
     return new ErroApi(409, 'duplicado', 'Já existe um usuário com este e-mail (veja também a Lixeira).');
   if (texto.includes('UNIQUE constraint failed: custos_mensais_equipe'))
     return new ErroApi(409, 'duplicado', 'Já existe um custo desta equipe para este mês.');
+  if (texto.includes('UNIQUE constraint failed: orcamentos.numero'))
+    return new ErroApi(409, 'numero_repetido', 'Este número de orçamento já está em uso. Tente de novo (o próximo número livre é usado automaticamente).', { campo: 'numero' });
   if (texto.includes('UNIQUE constraint failed: equipes.nome'))
     return new ErroApi(409, 'duplicado', 'Já existe uma equipe com este nome.');
   if (texto.includes('UNIQUE constraint failed') && texto.includes('.id'))

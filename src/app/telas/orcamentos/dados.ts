@@ -69,9 +69,3 @@ export function situacaoMostrada(o: Orcamento) {
   if (aprovados && aprovados < o.calc.ambientes.filter((a) => a.key !== '').length) return 'Parcialmente aprovado';
   return String(o.orcamento.situacao ?? 'Rascunho');
 }
-
-/** Próximo número de orçamento (maior número + 1). */
-export function proximoNumero(lista: Orcamento[]) {
-  const maior = Math.max(0, ...lista.map((o) => Number(String(o.orcamento.numero ?? '').replace(/\D/g, '')) || 0));
-  return String(maior + 1);
-}

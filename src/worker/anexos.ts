@@ -4,7 +4,7 @@
 
 import type { Registro } from '../shared/tabelas';
 import { ErroApi } from './conversao';
-import { criar, obter, registrarGancho, type Contexto } from './registros';
+import { criar, exigirGravacao, obter, registrarGancho, type Contexto } from './registros';
 
 export const LIMITE_ANEXO = 50 * 1024 * 1024;
 const DOCUMENTO = /\.(pdf|jpe?g|png|webp|gif|heic|heif|avif|promob|prom)$/i;
@@ -34,6 +34,7 @@ function tipoDoArquivo(nome: string) {
 /** Recebe um arquivo (corpo binário) e cria o anexo ligado ao briefing. */
 export async function enviarAnexo(ctx: Contexto, req: Request, briefingId: string, categoria: string) {
   if (categoria !== 'briefing' && categoria !== 'detalhamento') throw new ErroApi(400, 'categoria_invalida', 'Categoria de anexo inválida.');
+  exigirGravacao(ctx, 'anexos'); // antes de receber o arquivo
   await obter(ctx, 'briefings', briefingId); // confere se existe e se o perfil pode ver
   let nome: string;
   try {
@@ -66,7 +67,7 @@ export async function enviarAnexo(ctx: Contexto, req: Request, briefingId: strin
       { chave_armazenamento: chave },
     );
   } catch (e) {
-    await ctx.env.ARQUIVOS.delete(chave).catch(() => {});
+    await ctx.env.ARQUIVOS.delete(chave).catch((erro) => console.error('não apagou do R2', chave, erro));
     throw e;
   }
 }

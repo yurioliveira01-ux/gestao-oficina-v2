@@ -117,7 +117,8 @@ describe('lixeira', () => {
     expect((await chamar(YURI, 'GET', `/api/t/clientes/${c.id}`)).status).toBe(404);
     const h = await historicoDe(c.id);
     expect(h.map((x: any) => x.acao)).toEqual(['criar', 'excluir', 'apagar']);
-    expect(JSON.parse(h.at(-1).antes).nome).toBe('Carlos');
+    // LGPD (decisão de 30/11/2026): apagar de vez também apaga os dados do histórico.
+    expect(h.every((x: any) => x.antes === null && x.depois === null)).toBe(true);
   });
 
   it('não apaga de vez um registro que tem outros ligados a ele', async () => {

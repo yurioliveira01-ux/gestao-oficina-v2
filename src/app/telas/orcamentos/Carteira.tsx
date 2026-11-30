@@ -7,14 +7,14 @@ import { mensagemDeErro } from '../../componentes/Formulario';
 import { SelecaoRef } from '../../componentes/Formulario';
 import { combina, normalizarBusca } from '../../componentes/Registro';
 import { data, reais } from '../../formato';
-import { proximoNumero, situacaoMostrada, tituloOrcamento, useOrcamentos, type Orcamento } from './dados';
+import { situacaoMostrada, tituloOrcamento, useOrcamentos, type Orcamento } from './dados';
 import { approvedQuoteSale } from '../../../regras/nucleo/custos';
 
 export const abrirOrcamento = (id: string | null, aba?: string) => {
   location.hash = id ? `/orcamentos?id=${id}${aba ? `&aba=${aba}` : ''}` : '/orcamentos';
 };
 
-function NovoOrcamento({ lista }: { lista: Orcamento[] }) {
+function NovoOrcamento() {
   const config = useTabela('configuracoes').lista[0];
   const conexao = useConexao();
   const [nome, setNome] = useState('');
@@ -30,7 +30,6 @@ function NovoOrcamento({ lista }: { lista: Orcamento[] }) {
           const o = await dados.criar('orcamentos', {
             nome_projeto: nome.trim(),
             cliente_id: cliente,
-            numero: proximoNumero(lista),
             // Mesmos padrões de um orçamento novo no v84, com os percentuais das Configurações.
             modo_precificacao: 'Multiplicador',
             multiplicador: config?.multiplicador_padrao ?? 3,
@@ -155,7 +154,7 @@ export function Carteira() {
           </select>
         </label>
       </div>
-      {pode.gravar && <NovoOrcamento lista={lista} />}
+      {pode.gravar && <NovoOrcamento />}
       {[...grupos.entries()].map(([cliente, os]) => (
         <section key={cliente} className="grupo-cliente">
           <h2>{cliente}</h2>

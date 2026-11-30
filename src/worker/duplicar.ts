@@ -10,6 +10,7 @@ import { TABELAS, type NomeTabela, type Registro } from '../shared/tabelas';
 import { normalizeName } from '../regras/nucleo/precificacao';
 import { ErroApi, deBanco, erroDoBanco } from './conversao';
 import { comandosDeInsercao, exigirGravacao, publicarVarios, type Contexto } from './registros';
+import { proximoNumeroOrcamento } from './orcamentos';
 
 type Linha = Record<string, unknown>;
 
@@ -74,12 +75,6 @@ async function gravar(ctx: Contexto, partes: { tabela: NomeTabela; linhas: Linha
   return publicarVarios(ctx, mudancas);
 }
 
-/** Próximo número de orçamento: o maior número já usado (inclusive na lixeira) + 1. */
-async function proximoNumero(ctx: Contexto) {
-  const { results } = await ctx.env.DB.prepare('SELECT numero FROM orcamentos WHERE numero IS NOT NULL').all<{ numero: string }>();
-  const maior = Math.max(0, ...results.map((r) => Number(String(r.numero).replace(/\D/g, '')) || 0));
-  return String(maior + 1);
-}
 
 export async function duplicarOrcamento(ctx: Contexto, id: string, corpo: Linha) {
   for (const t of ['orcamentos', 'orcamento_ambientes', 'orcamento_itens', 'orcamento_pagamentos'] as const) exigirGravacao(ctx, t);
@@ -98,7 +93,7 @@ export async function duplicarOrcamento(ctx: Contexto, id: string, corpo: Linha)
     ativosDe(ctx, 'orcamento_ambientes', 'orcamento_id', id),
     ativosDe(ctx, 'orcamento_itens', 'orcamento_id', id),
     ativosDe(ctx, 'orcamento_pagamentos', 'orcamento_id', id),
-    proximoNumero(ctx),
+    proximoNumeroOrcamento(ctx.env.DB),
   ]);
   const novoId = crypto.randomUUID();
   const ambienteNovo = new Map(ambientes.map((a) => [a.id, crypto.randomUUID()]));
