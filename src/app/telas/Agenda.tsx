@@ -113,7 +113,8 @@ export function Agenda() {
   const hoje = hojeEmSaoPaulo();
   const equipes = equipesT.lista.filter((e) => e.ativa !== false);
   const cal = useMemo(() => calendario(feriados.lista as never), [feriados.lista]);
-  const nomeCliente = (id: unknown) => (clientes.lista.find((c) => c.id === id)?.nome as string) ?? '—';
+  const clientePorId = useMemo(() => new Map(clientes.lista.map((c) => [c.id, c])), [clientes.lista]);
+  const nomeCliente = (id: unknown) => (clientePorId.get(String(id))?.nome as string) ?? '—';
 
   const plano = useMemo(() => {
     const agenda = criarAgenda(cal, equipes.map((e) => String(e.nome)));
@@ -124,11 +125,15 @@ export function Agenda() {
     return agenda.planTeamWork(projetos, trabalhos, hoje, servicos);
   }, [orcamentos, producao.lista, posvenda.lista, equipesT.lista, cal, hoje]);
 
-  const orcDe = (id: unknown) => orcamentos.find((o) => o.orcamento.id === id);
-  const jobDe = (orcId: string) => producao.lista.find((p) => p.orcamento_id === orcId && p.etapa !== 'Concluído');
+  // Buscas em Map (antes: find dentro de find dentro de filter, por equipe, a cada render).
+  const orcPorId = useMemo(() => new Map(orcamentos.map((o) => [o.orcamento.id, o])), [orcamentos]);
+  const jobPorOrc = useMemo(() => new Map(producao.lista.filter((p) => p.etapa !== 'Concluído' && p.orcamento_id).map((p) => [String(p.orcamento_id), p])), [producao.lista]);
+  const equipePorId = useMemo(() => new Map(equipesT.lista.map((e) => [e.id, e])), [equipesT.lista]);
+  const orcDe = (id: unknown) => orcPorId.get(String(id));
+  const jobDe = (orcId: string) => jobPorOrc.get(orcId);
   const planejados = new Set([...plano.schedules.values()].flatMap((s) => s.entries.map((e) => e.project.id)));
   const extras = producao.lista.filter((p) => p.etapa !== 'Concluído' && !planejados.has(String(p.orcamento_id)));
-  const equipeDoJob = (p: Registro) => equipesT.lista.find((e) => e.id === p.equipe_id || e.id === orcDe(p.orcamento_id)?.orcamento.equipe_id);
+  const equipeDoJob = (p: Registro) => equipePorId.get(String(p.equipe_id)) ?? equipePorId.get(String(orcDe(p.orcamento_id)?.orcamento.equipe_id));
   const visiveis = filtro && filtro !== 'sem' ? equipes.filter((e) => e.id === filtro) : filtro === 'sem' ? [] : equipes;
 
   return (

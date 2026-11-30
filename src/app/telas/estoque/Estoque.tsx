@@ -1,7 +1,7 @@
 // Estoque: saldo de cada material, estoque baixo, histórico de movimentações,
 // catálogo de MDF de referência e importação do CSV do MarcenPro.
 
-import { useMemo, useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao } from '../../dados';
@@ -171,8 +171,21 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   );
 }
 
-function LinhaMovimento({ m, estoque, mostrarMaterial, aoEditar, editando }: { m: Registro; estoque: DadosEstoque; mostrarMaterial?: boolean; aoEditar?: () => void; editando?: boolean }) {
-  const descrever = useDescricaoMovimentacao();
+function LinhaMovimento({
+  m,
+  estoque,
+  mostrarMaterial,
+  aoEditar,
+  editando,
+  descrever,
+}: {
+  m: Registro;
+  estoque: DadosEstoque;
+  mostrarMaterial?: boolean;
+  aoEditar?: () => void;
+  editando?: boolean;
+  descrever: (m: Registro) => string;
+}) {
   const usuario = useUsuario();
   const veValores = usuario.perfil !== 'almoxarifado';
   const mat = estoque.material(m.material_id);
@@ -221,6 +234,8 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
   const pode = usePode('movimentacoes');
   const [limite, setLimite] = useState(100);
   const [editando, setEditando] = useState<string | null>(null);
+  // Uma assinatura das tabelas para a tabela inteira (antes: uma por linha, 100 linhas).
+  const descrever = useDescricaoMovimentacao();
   // Sempre a versão mais nova do lançamento (o tempo real atualiza); some ao desfazer.
   const aberto = editando ? estoque.movimentacoes.lista.find((m) => m.id === editando) : undefined;
   if (!lista.length) return <p className="fino">Nenhuma movimentação registrada.</p>;
@@ -247,6 +262,7 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
                 estoque={estoque}
                 mostrarMaterial={mostrarMaterial}
                 editando={editando === m.id}
+                descrever={descrever}
                 aoEditar={pode.gravar ? () => (setEditando(editando === m.id ? null : m.id), window.scrollTo({ top: 0, behavior: 'smooth' })) : undefined}
               />
             ))}
@@ -300,18 +316,23 @@ function FichaMaterial({ material, estoque }: { material: Registro; estoque: Dad
 function Historico({ estoque }: { estoque: DadosEstoque }) {
   const [busca, setBusca] = useState('');
   const [sentido, setSentido] = useState('');
-  const lista = useMemo(
-    () =>
-      estoque.movimentacoes.lista
-        .filter((m) => {
-          if (sentido && m.sentido !== sentido) return false;
-          if (!busca.trim()) return true;
-          const mat = estoque.material(m.material_id);
-          return mat ? buscaMaterial(mat, busca) : false;
-        })
-        .sort(maisRecentes),
-    [estoque, busca, sentido],
-  );
+  // A digitação fica leve: a lista filtra com o valor "atrasado" (useDeferredValue), e a busca compara
+  // cada material uma vez (antes: o texto do material era normalizado de novo para cada movimentação).
+  const buscaAdiada = useDeferredValue(busca);
+  const movimentacoes = estoque.movimentacoes.lista;
+  const lista = useMemo(() => {
+    const termo = buscaAdiada.trim();
+    const casam = new Map<unknown, boolean>();
+    const casa = (id: unknown) => {
+      if (!casam.has(id)) {
+        const mat = estoque.material(id);
+        casam.set(id, mat ? buscaMaterial(mat, termo) : false);
+      }
+      return casam.get(id)!;
+    };
+    return movimentacoes.filter((m) => (!sentido || m.sentido === sentido) && (!termo || casa(m.material_id))).sort(maisRecentes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [movimentacoes, buscaAdiada, sentido]);
   return (
     <>
       <Filtros busca={busca} setBusca={setBusca}>

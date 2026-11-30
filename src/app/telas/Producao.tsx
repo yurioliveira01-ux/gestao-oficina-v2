@@ -37,14 +37,20 @@ export function useProjetos() {
   const { lista: orcamentos } = useOrcamentos();
   const cal = useMemo(() => calendario(feriados.lista as never), [feriados.lista]);
   const hoje = hojeEmSaoPaulo();
-  const lista = producao.lista.map((p) => {
-    const o = pOrc.ler ? orcamentos.find((x) => x.orcamento.id === p.orcamento_id) : undefined;
-    // O cliente do orçamento; sem orçamento (ou para quem não vê orçamentos), o guardado no projeto.
-    const cliente = clientes.lista.find((c) => c.id === (o?.orcamento.cliente_id || p.cliente_id));
-    const equipe = equipes.lista.find((e) => e.id === p.equipe_id) ?? equipes.lista.find((e) => e.id === o?.orcamento.equipe_id);
-    const prazo = prazoDoProjeto(p, o?.calc.projeto, cal);
-    return { p, o, cliente, equipe, prazo, atrasado: Boolean(prazo && prazo < hoje && p.etapa !== 'Concluído') };
-  });
+  // Buscas por código em Map (antes: find linear por projeto, a cada tecla na busca e a cada aviso).
+  const lista = useMemo(() => {
+    const orcPorId = new Map(orcamentos.map((x) => [x.orcamento.id, x]));
+    const clientePorId = new Map(clientes.lista.map((c) => [c.id, c]));
+    const equipePorId = new Map(equipes.lista.map((e) => [e.id, e]));
+    return producao.lista.map((p) => {
+      const o = pOrc.ler ? orcPorId.get(String(p.orcamento_id)) : undefined;
+      // O cliente do orçamento; sem orçamento (ou para quem não vê orçamentos), o guardado no projeto.
+      const cliente = clientePorId.get(String(o?.orcamento.cliente_id || p.cliente_id));
+      const equipe = equipePorId.get(String(p.equipe_id)) ?? equipePorId.get(String(o?.orcamento.equipe_id));
+      const prazo = prazoDoProjeto(p, o?.calc.projeto, cal);
+      return { p, o, cliente, equipe, prazo, atrasado: Boolean(prazo && prazo < hoje && p.etapa !== 'Concluído') };
+    });
+  }, [producao.lista, orcamentos, clientes.lista, equipes.lista, cal, hoje, pOrc.ler]);
   return { lista, carregada: producao.carregada, cal, hoje };
 }
 export type Projeto = ReturnType<typeof useProjetos>['lista'][number];

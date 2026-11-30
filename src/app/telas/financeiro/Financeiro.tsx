@@ -41,10 +41,8 @@ function FluxoDeCaixa() {
   const [novo, setNovo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const hoje = hojeEmSaoPaulo();
-  const titulo = (id: unknown) => {
-    const o = orcamentos.find((x) => x.orcamento.id === id);
-    return o ? tituloOrcamento(o.orcamento) : '';
-  };
+  const tituloPorId = useMemo(() => new Map(orcamentos.map((x) => [x.orcamento.id, tituloOrcamento(x.orcamento)])), [orcamentos]);
+  const titulo = (id: unknown) => tituloPorId.get(String(id)) ?? '';
   const resumo = resumoDoCaixa(lancamentos.lista);
   const lista = lancamentos.lista
     .filter(

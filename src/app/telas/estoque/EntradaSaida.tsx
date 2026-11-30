@@ -730,13 +730,21 @@ export function useDescricaoMovimentacao() {
   const nomeProjeto = useClienteDoProjeto();
   const integrantes = useTabela('integrantes');
   const equipes = useTabela('equipes');
+  const porId = useMemo(
+    () => ({
+      producao: new Map(producao.lista.map((x) => [x.id, x])),
+      integrantes: new Map(integrantes.lista.map((x) => [x.id, x])),
+      equipes: new Map(equipes.lista.map((x) => [x.id, x])),
+    }),
+    [producao.lista, integrantes.lista, equipes.lista],
+  );
   return (m: Registro) => {
     const partes: string[] = [];
     if (m.sentido === 'saida') {
-      const p = producao.lista.find((x) => x.id === m.producao_id);
+      const p = porId.producao.get(String(m.producao_id));
       partes.push(m.destino === 'projeto' ? `Projeto: ${p ? nomeProjeto.rotulo(p) : 'projeto removido'}` : 'Uso geral');
-      const i = integrantes.lista.find((x) => x.id === m.integrante_id);
-      const e = equipes.lista.find((x) => x.id === m.equipe_id);
+      const i = porId.integrantes.get(String(m.integrante_id));
+      const e = porId.equipes.get(String(m.equipe_id));
       if (i || e) partes.push([i?.nome, e ? `Equipe ${e.nome}` : ''].filter(Boolean).join(' · '));
     } else {
       if (m.fornecedor) partes.push(String(m.fornecedor));

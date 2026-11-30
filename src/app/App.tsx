@@ -1,32 +1,60 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { lazy as lazyReact, Suspense, type ComponentType, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { RespostaEu, UsuarioAtual } from '../shared/api';
 import { NOME_PERFIL } from '../shared/opcoes';
 import { TELAS, telaInicial, telasDoPerfil, type IdTela } from '../shared/permissoes';
 import { api, ehLocal, entrarComoDev, ErroDaApi, sair } from './api';
 import { dados, useConexao, useSessaoEncerrada } from './dados';
 import { Icone } from './componentes/Icone';
-import { Painel } from './telas/Painel';
-import { Usuarios } from './telas/Usuarios';
-import { Configuracoes } from './telas/Configuracoes';
-import { Historico } from './telas/Historico';
-import { Lixeira } from './telas/Lixeira';
 import { EmBreve } from './telas/EmBreve';
 import { SessaoContexto } from './sessao';
-import { Clientes } from './telas/Clientes';
-import { Briefings } from './telas/Briefings';
-import { Detalhamentos } from './telas/Detalhamentos';
-import { Orcamentos } from './telas/orcamentos/Orcamentos';
-import { Producao } from './telas/Producao';
-import { Agenda } from './telas/Agenda';
-import { Estoque } from './telas/estoque/Estoque';
-import { EntradaSaida } from './telas/estoque/EntradaSaida';
-import { AguardandoCusto } from './telas/estoque/AguardandoCusto';
-import { Financeiro } from './telas/financeiro/Financeiro';
-import { PosVenda } from './telas/PosVenda';
-import { RelatoriosEquipe } from './telas/RelatoriosEquipe';
-import { Importar } from './telas/Importar';
 import { PRONTAS } from './prontas';
 import { ProtecaoDeTela } from './componentes/ProtecaoDeTela';
+
+// Cada tela é baixada quando é aberta (o celular do almoxarifado no 4G não baixa orçamentos, financeiro…).
+// Se a tela não baixar porque saiu uma versão nova (os arquivos antigos deixam de existir), recarrega a
+// página uma vez; se falhar de novo, a proteção de tela mostra o aviso com "Recarregar".
+function lazy<T extends Record<string, unknown>, K extends keyof T>(carregar: () => Promise<T>, nome: K) {
+  return lazyReact<T[K] extends ComponentType<infer P> ? ComponentType<P> : never>(() =>
+    carregar()
+      .then((m) => {
+        try {
+          sessionStorage.removeItem('recarregou-por-versao');
+        } catch {
+          // sem armazenamento: segue
+        }
+        return { default: m[nome] as never };
+      })
+      .catch((erro) => {
+        let jaRecarregou = true;
+        try {
+          jaRecarregou = sessionStorage.getItem('recarregou-por-versao') === '1';
+          if (!jaRecarregou) sessionStorage.setItem('recarregou-por-versao', '1');
+        } catch {
+          // sem armazenamento: não arrisca recarregar em laço
+        }
+        if (!jaRecarregou) location.reload();
+        throw erro;
+      }),
+  );
+}
+const Painel = lazy(() => import('./telas/Painel'), 'Painel');
+const Usuarios = lazy(() => import('./telas/Usuarios'), 'Usuarios');
+const Configuracoes = lazy(() => import('./telas/Configuracoes'), 'Configuracoes');
+const Historico = lazy(() => import('./telas/Historico'), 'Historico');
+const Lixeira = lazy(() => import('./telas/Lixeira'), 'Lixeira');
+const Clientes = lazy(() => import('./telas/Clientes'), 'Clientes');
+const Briefings = lazy(() => import('./telas/Briefings'), 'Briefings');
+const Detalhamentos = lazy(() => import('./telas/Detalhamentos'), 'Detalhamentos');
+const Orcamentos = lazy(() => import('./telas/orcamentos/Orcamentos'), 'Orcamentos');
+const Producao = lazy(() => import('./telas/Producao'), 'Producao');
+const Agenda = lazy(() => import('./telas/Agenda'), 'Agenda');
+const Estoque = lazy(() => import('./telas/estoque/Estoque'), 'Estoque');
+const EntradaSaida = lazy(() => import('./telas/estoque/EntradaSaida'), 'EntradaSaida');
+const AguardandoCusto = lazy(() => import('./telas/estoque/AguardandoCusto'), 'AguardandoCusto');
+const Financeiro = lazy(() => import('./telas/financeiro/Financeiro'), 'Financeiro');
+const PosVenda = lazy(() => import('./telas/PosVenda'), 'PosVenda');
+const RelatoriosEquipe = lazy(() => import('./telas/RelatoriosEquipe'), 'RelatoriosEquipe');
+const Importar = lazy(() => import('./telas/Importar'), 'Importar');
 
 type Sessao =
   | { estado: 'carregando' }
@@ -217,7 +245,9 @@ function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; 
         {menuAberto && <div className="sombra so-celular" onClick={() => setMenuAberto(false)} />}
         <main className="conteudo" id="conteudo">
           <ProtecaoDeTela chave={atual}>
-            <Tela id={atual} usuario={usuario} avisoAccess={modo === 'producao' && !sincroniaAccess} />
+            <Suspense fallback={<section className="pagina"><p className="fino">Carregando…</p></section>}>
+              <Tela id={atual} usuario={usuario} avisoAccess={modo === 'producao' && !sincroniaAccess} />
+            </Suspense>
           </ProtecaoDeTela>
         </main>
       </div>

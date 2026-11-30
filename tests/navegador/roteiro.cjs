@@ -65,7 +65,7 @@ const COMISSAO = String(1 + (Number(RODADA) % 7));
   await campoYuri.press('Enter');
   await emilly.page.waitForFunction(() => {
     const i = [...document.querySelectorAll('.celula-taxa input')].find((x) => x.getAttribute('aria-label')?.startsWith('Taxa credito 3x'));
-    return i && i.value === '5.05';
+    return i && i.value === '5,05'; // o campo mostra com vírgula
   }, null, { timeout: 5000 });
   const ms = Date.now() - t0;
   ms < 1000 ? ok(`taxa alterada pelo Yuri apareceu para a Emilly em ${ms} ms (inclui a gravação)`) : falha(`demorou ${ms} ms`);
@@ -94,7 +94,7 @@ const COMISSAO = String(1 + (Number(RODADA) % 7));
   const nome = await yuri.page.locator('#configuracoes-nome_proposta').inputValue();
   const comissao = await yuri.page.locator('#configuracoes-comissao_padrao').inputValue();
   nome === 'Oficina Móveis Planejados Ltda ' + RODADA && comissao === COMISSAO ? ok('combinação gravou a versão escolhida e a comissão') : falha(`ficou ${nome} / ${comissao}`);
-  await emilly.page.waitForFunction(() => (c) => document.querySelector('#configuracoes-comissao_padrao')?.value === c, COMISSAO, { timeout: 3000 })
+  await emilly.page.waitForFunction((c) => document.querySelector('#configuracoes-comissao_padrao')?.value === c, COMISSAO, { timeout: 3000 })
     .then(() => ok('Emilly recebeu a combinação em tempo real')).catch(() => falha('Emilly não recebeu a combinação'));
 
   // 5. Sem conexão
