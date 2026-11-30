@@ -99,8 +99,10 @@ function CartaoOrcamento({ o }: { o: Orcamento }) {
             const amb = o.ambientes.find((x) => normalizarBusca(x.nome).trim() === normalizarBusca(a.name).trim());
             return (
               <li key={a.key || a.name}>
-                {a.name}
-                {aprovados > 0 && <span className="fino">{amb?.aprovado ? ' · aprovado' : ' · pendente'}</span>}
+                <span>
+                  {a.name}
+                  {aprovados > 0 && <span className="fino">{amb?.aprovado ? ' · aprovado' : ' · pendente'}</span>}
+                </span>
                 <span className="valor">{Number.isFinite(a.sale) ? reais(a.sale) : '—'}</span>
               </li>
             );

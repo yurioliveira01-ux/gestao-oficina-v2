@@ -544,3 +544,43 @@ button.pequeno { min-height: 36px; padding: 6px 12px; font-size: 0.88rem; }
   .grafico rect, .grafico path, .chave-barra, .chave-linha, .dica-chave { forced-color-adjust: none; }
 }
 .campo-invalido, input[aria-invalid="true"] { border-color: var(--erro); box-shadow: 0 0 0 1px var(--erro); }
+
+/* ------------------------------------------------------------ polimento visual (30/11/2026)
+   Hierarquia em vez de "tudo cartão": cartão com borda fina e sem sombra; a sombra fica para o que
+   flutua (dica, diálogo, menu). Escala de títulos definida (≈1,25), números alinhados em colunas. */
+:root { --sombra-cartao: none; }
+.cartao, .cartao-orcamento, .numero { box-shadow: var(--sombra-cartao); }
+.cartao-orcamento:hover, a.numero:hover { border-color: var(--acento); box-shadow: 0 1px 0 var(--acento); }
+
+h1 { font-size: clamp(1.5rem, 1.2rem + 1vw, 1.9rem); line-height: 1.15; letter-spacing: -0.02em; font-weight: 750; }
+h2 { font-size: 1.15rem; line-height: 1.25; letter-spacing: -0.01em; font-weight: 700; }
+h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--texto); font-weight: 650; }
+.lead { font-size: 1rem; max-width: 70ch; }
+.cartao p, .fino { max-width: 80ch; }
+
+/* Filtros: faixa sobre o fundo, não um cartão (são parte da lista abaixo). */
+.cartao.filtros { background: transparent; border: none; box-shadow: none; padding: 0 0 6px; margin-bottom: 14px; border-bottom: 1px solid var(--borda); border-radius: 0; }
+
+/* Grupos por cliente na carteira: cabeçalho de grupo com linha. */
+.grupo-cliente h2 { font-size: 1.02rem; color: var(--texto); display: flex; align-items: center; gap: 12px; margin: 26px 0 12px; }
+.grupo-cliente h2::after { content: ''; flex: 1; height: 1px; background: var(--borda); }
+
+/* Selos de situação numa linha só; ambientes com o estado logo depois do nome. */
+.situacao, .selo { white-space: nowrap; }
+.cartao-orcamento .linha-topo { align-items: flex-start; }
+.cartao-orcamento .linha-topo strong { line-height: 1.3; }
+.ambientes-resumo li { border-top-style: solid; align-items: baseline; }
+.ambientes-resumo li > .fino { white-space: nowrap; }
+
+/* Números em tabelas e listas alinhados por coluna. */
+.tabela td.valor, .tabela .valor, td.valor, .valor { font-variant-numeric: tabular-nums; }
+.numero strong { letter-spacing: -0.02em; }
+.cartao-orcamento .linha-topo { flex-wrap: wrap; row-gap: 4px; }
+.cartao-orcamento .linha-topo strong { flex: 1 1 14ch; }
+.ambientes-resumo li > span:first-child .fino { white-space: nowrap; }
+/* Valor longo do painel (R$ 1.502.829,76) diminui para caber no cartão, sem quebrar o número. */
+.numeros .numero { container-type: inline-size; }
+.numeros .numero strong.longo { white-space: nowrap; font-size: clamp(1.05rem, 10.5cqi, 1.9rem); }
+/* Cabeçalhos de tabela em caixa normal (a caixa alta gritava em toda tabela). */
+.tabela thead th, .grafico-tabela thead th { text-transform: none; letter-spacing: 0; font-size: 0.84rem; }
+.cartao > .barra-titulo:first-child { margin-top: 0; }

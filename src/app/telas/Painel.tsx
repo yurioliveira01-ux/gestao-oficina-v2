@@ -26,7 +26,7 @@ import { qtd, useEstoque } from './estoque/dados';
 function Numero({ valor, rotulo, href, alerta }: { valor: string | number; rotulo: string; href?: string; alerta?: boolean }) {
   const conteudo = (
     <>
-      <strong>{valor}</strong>
+      <strong className={String(valor).length > 9 ? 'longo' : undefined}>{valor}</strong>
       <span>{rotulo}</span>
     </>
   );
