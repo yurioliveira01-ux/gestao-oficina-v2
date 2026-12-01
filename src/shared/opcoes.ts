@@ -55,3 +55,15 @@ export const SITUACOES_POSVENDA = ['Pendente', 'Realizado'] as const;
 export const CATEGORIAS_ANEXO = ['briefing', 'detalhamento'] as const;
 export const FORMAS_TAXA = ['debito', 'credito', 'santander'] as const;
 export const CARENCIAS_SANTANDER = [30, 60, 90] as const;
+
+/** Categoria do material, para a lista de compras e o agente de compras (campo próprio; o "tipo" continua o mesmo). */
+export const CATEGORIAS_MATERIAL = ['mdf', 'fita_de_borda', 'ferragens', 'puxadores', 'led', 'outros'] as const;
+export type CategoriaMaterial = (typeof CATEGORIAS_MATERIAL)[number];
+export const NOME_CATEGORIA_MATERIAL: Record<CategoriaMaterial, string> = {
+  mdf: 'MDF',
+  fita_de_borda: 'Fita de borda',
+  ferragens: 'Ferragens',
+  puxadores: 'Puxadores',
+  led: 'Acessórios para LED',
+  outros: 'Outros',
+};

@@ -14,12 +14,13 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
   const db = ctx.env.DB;
   const projetos = await db
     .prepare(
-      `SELECT p.id, p.orcamento_id, p.nome_projeto, p.etapa, p.prazo, p.termino_previsto, p.criado_em
+      `SELECT p.id, p.orcamento_id, p.nome_projeto, p.etapa, p.prazo, p.termino_previsto, p.criado_em,
+              p.compras_conferida_em, p.compras_conferida_por, p.compras_conferida_assinatura
          FROM producao p JOIN orcamentos o ON o.id = p.orcamento_id AND o.excluido_em IS NULL AND o.situacao IN (${marcas(SITUACOES.length)})
         WHERE p.excluido_em IS NULL AND p.etapa IN (${marcas(ETAPAS_DE_COMPRA.length)})`,
     )
     .bind(...SITUACOES, ...ETAPAS_DE_COMPRA)
-    .all<{ id: string; orcamento_id: string; nome_projeto: string; etapa: string; prazo: string | null; termino_previsto: string | null; criado_em: string }>();
+    .all<{ id: string; orcamento_id: string; nome_projeto: string; etapa: string; prazo: string | null; termino_previsto: string | null; criado_em: string; compras_conferida_em: string | null; compras_conferida_por: string | null; compras_conferida_assinatura: string | null }>();
 
   const itens = await db
     .prepare(
@@ -39,8 +40,8 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
     }>();
 
   const materiais = await db
-    .prepare('SELECT id, nome, unidade, fornecedor, custo_unitario, estoque_minimo, catalogo FROM materiais WHERE excluido_em IS NULL')
-    .all<{ id: string; nome: string; unidade: string; fornecedor: string | null; custo_unitario: number | null; estoque_minimo: number | null; catalogo: number }>();
+    .prepare('SELECT id, nome, tipo, categoria, unidade, fornecedor, custo_unitario, estoque_minimo, catalogo FROM materiais WHERE excluido_em IS NULL')
+    .all<{ id: string; nome: string; tipo: string | null; categoria: string | null; unidade: string; fornecedor: string | null; custo_unitario: number | null; estoque_minimo: number | null; catalogo: number }>();
 
   const saldos = await db
     .prepare(`SELECT material_id, SUM(CASE WHEN sentido = 'saida' THEN -quantidade ELSE quantidade END) AS saldo FROM movimentacoes WHERE excluido_em IS NULL GROUP BY material_id`)
@@ -58,6 +59,7 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
       producaoId: p.id, orcamentoId: p.orcamento_id, nome: p.nome_projeto, etapa: p.etapa,
       // Quem tem entrega mais próxima reserva o estoque primeiro; sem datas, vale quem entrou na produção antes.
       ordem: `${p.termino_previsto ?? p.prazo ?? '9999-12-31'}|${p.criado_em}`,
+      conferida: p.compras_conferida_em && p.compras_conferida_assinatura ? { por: p.compras_conferida_por ?? '', em: p.compras_conferida_em, assinatura: p.compras_conferida_assinatura } : null,
     })),
     itens: itens.results.map((i) => ({
       id: i.id, orcamentoId: i.orcamento_id,
@@ -66,7 +68,7 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
       materialId: i.material_id, sugestaoMaterialId: i.material_sugerido_id, nome: i.nome, unidade: i.unidade, quantidade: i.quantidade, perda: i.perda ?? 0,
     })),
     materiais: materiais.results.map((m) => ({
-      id: m.id, nome: m.nome, unidade: m.unidade, fornecedor: m.fornecedor, custoUnitario: m.custo_unitario, estoqueMinimo: m.estoque_minimo, catalogo: m.catalogo === 1,
+      id: m.id, nome: m.nome, tipo: m.tipo, categoria: m.categoria, unidade: m.unidade, fornecedor: m.fornecedor, custoUnitario: m.custo_unitario, estoqueMinimo: m.estoque_minimo, catalogo: m.catalogo === 1,
     })),
     saldos: new Map(saldos.results.map((s) => [s.material_id, s.saldo])),
     retirado: new Map(retirado.results.map((r) => [`${r.producao_id}|${r.material_id}`, r.total])),
@@ -95,4 +97,26 @@ export async function ligarItem(ctx: Contexto, itemId: string, materialId: strin
   // O almoxarifado não edita os itens do orçamento: a ligação é automática, em nome de quem confirmou.
   const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
   await alterar(automatico, 'orcamento_itens', itemId, { versao: item.versao, dados: {} }, { material_id: materialId });
+}
+
+/**
+ * Alguém (o almoxarifado ou um administrador) confere a lista de compras de UM projeto. Guarda quem, quando e a
+ * assinatura da lista naquele momento: se ela mudar depois, a conferência deixa de valer. Só mexe nesses 3 campos.
+ * Não deixa conferir com item sem material ligado (primeiro se liga o item).
+ */
+export async function conferirLista(ctx: Contexto, producaoId: string): Promise<void> {
+  const lista = await montarCompras(ctx);
+  const projeto = lista.projetos.find((p) => p.producaoId === producaoId);
+  if (!projeto) throw new ErroApi(404, 'projeto_fora_da_lista', 'Este projeto não está na lista de compras agora.');
+  if (lista.revisar.some((r) => r.producaoId === producaoId))
+    throw new ErroApi(409, 'itens_sem_material', 'Ligue os itens sem material deste projeto antes de revisar a lista.');
+  const atual = await ctx.env.DB.prepare('SELECT versao FROM producao WHERE id = ? AND excluido_em IS NULL').bind(producaoId).first<{ versao: number }>();
+  if (!atual) throw new ErroApi(404, 'projeto_fora_da_lista', 'Este projeto não está na lista de compras agora.');
+  // O almoxarifado não edita a produção: a gravação é automática, em nome de quem conferiu (fica no histórico).
+  const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+  await alterar(automatico, 'producao', producaoId, { versao: atual.versao, dados: {} }, {
+    compras_conferida_em: new Date().toISOString(),
+    compras_conferida_por: ctx.usuario.nome,
+    compras_conferida_assinatura: projeto.assinatura,
+  });
 }
