@@ -119,7 +119,7 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
   );
 }
 
-function Revisar({ itens, iaDisponivel, aoLigar, embutido = false }: { itens: ItemRevisar[]; iaDisponivel: boolean; aoLigar: () => Promise<void>; embutido?: boolean }) {
+function Revisar({ itens, iaDisponivel, aoLigar, embutido = false, producaoId }: { itens: ItemRevisar[]; iaDisponivel: boolean; aoLigar: () => Promise<void>; embutido?: boolean; producaoId?: string }) {
   const materiais = useTabela('materiais');
   const opcoes = useMemo(
     () => materiais.lista.filter((m) => m.catalogo !== true).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')),
@@ -152,7 +152,7 @@ function Revisar({ itens, iaDisponivel, aoLigar, embutido = false }: { itens: It
     setErro(null);
     setAviso(null);
     try {
-      const r = await api<{ sugestoes: { itemId: string; materialId: string }[]; status: 'ok' | 'sem_ia' | 'falhou'; motivo?: string }>('POST', '/api/compras/sugestoes', {});
+      const r = await api<{ sugestoes: { itemId: string; materialId: string }[]; status: 'ok' | 'sem_ia' | 'falhou'; motivo?: string }>('POST', '/api/compras/sugestoes', producaoId ? { producaoId } : {});
       setSugeridasAgora(Object.fromEntries(r.sugestoes.map((s) => [s.itemId, s.materialId])));
       if (r.status === 'falhou') setErro(`A IA não respondeu agora (${r.motivo ?? 'erro'}). Escolha o material à mão ou tente de novo em instantes.`);
       else if (r.status === 'sem_ia') setErro('A IA está desligada neste sistema. Escolha o material à mão.');
@@ -166,12 +166,12 @@ function Revisar({ itens, iaDisponivel, aoLigar, embutido = false }: { itens: It
 
   const Titulo = embutido ? 'h3' : 'h2';
   return (
-    <div className={embutido ? 'revisar-do-projeto' : 'cartao sem-margem'}>
+    <div className={embutido ? 'revisar-do-projeto' : 'cartao sem-margem'} id={producaoId ? `revisar-${producaoId}` : undefined}>
       <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
         <div>
-          <Titulo style={{ margin: 0 }}>Revisar</Titulo>
+          <Titulo style={{ margin: 0 }}>Itens sem material</Titulo>
           <p className="fino" style={{ margin: 0 }}>
-            {embutido ? 'Estes itens deste projeto ficaram fora das contas.' : 'Estes itens ficaram fora das contas.'} Ligue cada um a um material do estoque para entrarem na lista.
+            {embutido ? 'Estes itens deste projeto ficaram fora das contas.' : 'Estes itens ficaram fora das contas.'} Ligue cada um a um material do estoque para entrarem na lista. Só depois dá para revisar a lista do projeto.
           </p>
         </div>
         {iaDisponivel && semSugestao.length > 0 && (
@@ -228,6 +228,47 @@ function Revisar({ itens, iaDisponivel, aoLigar, embutido = false }: { itens: It
 }
 
 
+const quando = (iso: string) =>
+  new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+/** O botão Revisar do projeto: quem confere a lista dele (total necessário, em estoque, a comprar) e quando. */
+function Conferencia({ projeto, pendentes, aoConferir }: { projeto: ProjetoCompra; pendentes: number; aoConferir: () => Promise<void> }) {
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const c = projeto.conferencia;
+  async function conferir() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      await api('POST', '/api/compras/conferir', { producaoId: projeto.producaoId });
+      await aoConferir();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
+  return (
+    <div className="conferencia">
+      {c?.vigente && (
+        <span className="selo" title="A lista continua como estava quando foi revisada.">
+          Revisada por {c.por} · {quando(c.em)}
+        </span>
+      )}
+      {c && !c.vigente && (
+        <span className="selo alerta" title="Mudou o estoque ou a quantidade desde a revisão.">
+          A lista mudou desde a revisão de {c.por} ({quando(c.em)})
+        </span>
+      )}
+      <button className={c?.vigente ? 'secundario' : 'primario'} disabled={ocupado || pendentes > 0} title={pendentes > 0 ? 'Ligue os itens sem material deste projeto antes de revisar.' : undefined} onClick={conferir}>
+        {c?.vigente ? 'Revisar de novo' : 'Revisar'}
+      </button>
+      {pendentes > 0 && <span className="fino">Ligue os itens sem material primeiro</span>}
+      {erro && <span className="erro" role="alert">{erro}</span>}
+    </div>
+  );
+}
+
 /** Uma linha de fornecedor dentro da lista do projeto. */
 function CartaoDoProjeto({
   projeto, revisar, veCustos, iaDisponivel, aoCopiar, aoLigar,
@@ -249,12 +290,15 @@ function CartaoDoProjeto({
           <h2 style={{ margin: 0 }}>{projeto.nome}</h2>
           <span className="fino">{projeto.etapa}</span>
         </div>
-        {veCustos && projeto.custoEstimado !== null && (
-          <span>
-            <span className="fino">A comprar: </span>
-            <strong>{reais(projeto.custoEstimado)}</strong>
-          </span>
-        )}
+        <div className="acoes" style={{ gap: 12 }}>
+          <Conferencia projeto={projeto} pendentes={revisar.length} aoConferir={aoLigar} />
+          {veCustos && projeto.custoEstimado !== null && (
+            <span>
+              <span className="fino">A comprar: </span>
+              <strong>{reais(projeto.custoEstimado)}</strong>
+            </span>
+          )}
+        </div>
       </div>
       {projeto.linhas.length === 0 ? (
         <p className="fino" style={{ padding: '0 16px 12px' }}>Nenhum item de material ligado ao estoque neste projeto ainda.</p>
@@ -325,7 +369,7 @@ function CartaoDoProjeto({
           ))}
         </div>
       )}
-      {revisar.length > 0 && <Revisar embutido itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
+      {revisar.length > 0 && <Revisar embutido producaoId={projeto.producaoId} itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
     </div>
   );
 }

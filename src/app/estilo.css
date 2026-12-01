@@ -246,6 +246,7 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .abas button { padding: 10px 14px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-suave); white-space: nowrap; font-weight: 500; cursor: pointer; box-shadow: none; }
 .abas button[aria-selected='true'] { color: var(--acento-forte); border-color: var(--acento-forte); }
 .cartao-projeto, .revisar-do-projeto { margin-bottom: 14px; }
+.conferencia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .revisar-do-projeto { border-top: 1px solid var(--borda); }
 
 .integrantes { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }

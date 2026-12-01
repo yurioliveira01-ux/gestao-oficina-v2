@@ -14,6 +14,8 @@ export interface ProjetoEntrada {
   etapa: string;
   /** Chave de reserva já montada (texto comparável): quem vem antes reserva o estoque primeiro. */
   ordem: string;
+  /** Última conferência da lista deste projeto (quem, quando e a assinatura da lista naquele momento). */
+  conferida?: { por: string; em: string; assinatura: string } | null;
 }
 
 export interface ItemEntrada {
@@ -105,6 +107,10 @@ export interface ProjetoCompra {
   linhas: LinhaProjeto[];
   /** Custo do que falta comprar neste projeto (nulo sem nenhum custo cadastrado). */
   custoEstimado: number | null;
+  /** Identifica a lista como está agora (o que precisa, o que falta e os itens sem material). Muda quando ela muda. */
+  assinatura: string;
+  /** Última conferência; `vigente` só enquanto a lista continua como era (mesma assinatura). */
+  conferencia: { por: string; em: string; vigente: boolean } | null;
 }
 
 /** Reposição do estoque mínimo: não é de nenhum projeto. */
@@ -135,6 +141,17 @@ const texto = (s: string | null | undefined) => (s ?? '').trim();
 const ptBR = new Intl.Collator('pt-BR');
 
 export type GrupoDeCompra = CategoriaMaterial;
+
+/** Resumo curto e estável de um texto (FNV-1a de 32 bits duas vezes): serve só para saber se a lista mudou. */
+function resumo(texto: string) {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < texto.length; i++) {
+    a = Math.imul(a ^ texto.charCodeAt(i), 0x01000193) >>> 0;
+    b = Math.imul(b ^ texto.charCodeAt(i), 0x85ebca6b) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
 
 const FORNECEDOR_FERRAGENS = 'HD Ferragens';
 const FORNECEDOR_PUXADORES = 'Italyline';
@@ -257,9 +274,14 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
   const projetosDaLista: ProjetoCompra[] = projetos.map((p) => {
     const linhas = (linhasDoProjeto.get(p.producaoId) ?? []).sort((a, b) => compararFornecedor(a, b) || ptBR.compare(a.nome, b.nome));
     const custos = linhas.filter((l) => l.custoEstimado !== null);
+    // A assinatura só leva em conta o que a conferência confere (quantidades e itens sem material): nem custo, nem nome do projeto.
+    const pendentes = revisar.filter((r) => r.producaoId === p.producaoId).map((r) => `${r.itemId}:${r.motivo}`).sort();
+    const assinatura = resumo([...linhas.map((l) => `${l.materialId}:${l.precisa}:${l.retirado}:${l.doEstoque}:${l.comprar}`).sort(), '|', ...pendentes].join(';'));
     return {
       producaoId: p.producaoId, orcamentoId: p.orcamentoId, nome: p.nome, etapa: p.etapa, linhas,
       custoEstimado: custos.length ? arredondar(custos.reduce((t, l) => t + (l.custoEstimado ?? 0), 0)) : null,
+      assinatura,
+      conferencia: p.conferida ? { por: p.conferida.por, em: p.conferida.em, vigente: p.conferida.assinatura === assinatura } : null,
     };
   });
   reposicoes.sort((a, b) => compararFornecedor(a, b) || ptBR.compare(a.nome, b.nome));

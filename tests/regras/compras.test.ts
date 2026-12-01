@@ -335,3 +335,31 @@ describe('fornecedor pela regra da oficina', () => {
     expect(l.grupos.map((g) => [g.fornecedor, g.categoria ?? null])).toEqual([['HD Ferragens', null], ['Italyline', null], ['Mercado Livre', null], [null, null], [null, 'mdf']]);
   });
 });
+
+describe('assinatura da lista do projeto (para saber se a conferência ainda vale)', () => {
+  const base = () => ({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', 2]]) });
+  const assinatura = (e: ReturnType<typeof base>) => calcularCompras(entrada(e)).projetos[0].assinatura;
+
+  it('é a mesma para a mesma lista e não depende do custo nem do nome do projeto', () => {
+    const a = assinatura(base());
+    expect(a).toMatch(/^[0-9a-f]{8,}$/);
+    expect(assinatura(base())).toBe(a);
+    expect(assinatura({ ...base(), materiais: [material('m1', { custoUnitario: 999 })] })).toBe(a);
+    expect(assinatura({ ...base(), projetos: [projeto('p1', '2026-12-01', 'Outro nome')] })).toBe(a);
+  });
+
+  it('muda quando muda o que precisa, o saldo (o que falta comprar) ou o que já saiu', () => {
+    const a = assinatura(base());
+    expect(assinatura({ ...base(), itens: [item('i1', 'p1', 'm1', 6)] })).not.toBe(a);
+    expect(assinatura({ ...base(), saldos: new Map([['m1', 3]]) })).not.toBe(a);
+    expect(calcularCompras(entrada({ ...base(), retirado: new Map([['p1|m1', 1]]) })).projetos[0].assinatura).not.toBe(a);
+  });
+
+  it('muda quando surge um item sem material ligado, e quando ele é ligado', () => {
+    const a = assinatura(base());
+    const comPendente = { ...base(), itens: [item('i1', 'p1', 'm1', 5), item('i2', 'p1', null, 2)] };
+    const b = assinatura(comPendente);
+    expect(b).not.toBe(a);
+    expect(assinatura({ ...base(), itens: [item('i1', 'p1', 'm1', 5), item('i2', 'p1', 'm1', 2)] })).not.toBe(b);
+  });
+});
