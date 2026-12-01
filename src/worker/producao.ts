@@ -3,6 +3,7 @@
 
 import { alterar, criar, registrarGancho, type Contexto } from './registros';
 import type { Registro } from '../shared/tabelas';
+import { prepararSugestoes } from './compras-ia';
 
 registrarGancho('producao', {
   async antes(ctx, acao, atual, dados) {
@@ -36,12 +37,19 @@ export const SITUACOES_APROVADAS = ['Aprovado', 'Parcialmente aprovado'];
 
 /**
  * Aprovar a venda cria o projeto na produção, na etapa "Projeto executivo". Se o orçamento já tem cartão
- * (mesmo na lixeira), não cria outro. O cartão fica no histórico em nome de quem aprovou.
+ * (mesmo na lixeira), não cria outro. Depois, o agente de compras guarda as sugestões de material dos itens à mão.
  */
 export async function criarProducaoDaAprovacao(ctx: Contexto, orcamento: Registro): Promise<void> {
-  const existe = await ctx.env.DB.prepare('SELECT 1 AS x FROM producao WHERE orcamento_id = ?').bind(orcamento.id).first();
-  if (existe) return;
-  // Quem aprova (vendas) pode não editar a produção: a criação é automática, em nome dele.
-  const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
-  await criar(automatico, 'producao', { dados: { orcamento_id: orcamento.id, nome_projeto: orcamento.nome_projeto, etapa: 'Projeto executivo' } });
+  try {
+    const existe = await ctx.env.DB.prepare('SELECT 1 AS x FROM producao WHERE orcamento_id = ?').bind(orcamento.id).first();
+    if (!existe) {
+      // Quem aprova (vendas) pode não editar a produção: a criação é automática, em nome dele.
+      const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+      await criar(automatico, 'producao', { dados: { orcamento_id: orcamento.id, nome_projeto: orcamento.nome_projeto, etapa: 'Projeto executivo' } });
+    }
+  } catch (e) {
+    console.error('produção da aprovação', e instanceof Error ? e.message : e);
+  }
+  // O agente deixa as sugestões de ligação prontas (mesmo quando o cartão já existia). Falha dele nunca atrapalha a aprovação.
+  await prepararSugestoes(ctx, orcamento.id);
 }

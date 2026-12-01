@@ -9,6 +9,7 @@
 
 import { mensagemFixa, type ItemRevisar, type LinhaCompra } from '../regras/compras';
 import type { Env } from './env';
+import { alterar, type Contexto } from './registros';
 
 export const MODELO_IA = 'claude-sonnet-5-5';
 export const LIMITE_DE_ITENS = 50;
@@ -101,4 +102,51 @@ export async function redigirMensagem(env: Env, fornecedor: string | null, linha
   );
   if (!texto || texto.includes('R$') || texto.length > 2000) return fixa;
   return { texto, porIA: true };
+}
+
+/**
+ * Na aprovação da venda: pede à IA o material de cada item digitado à mão (dos ambientes que contam) e
+ * GUARDA a sugestão em `material_sugerido_id`, em nome de quem aprovou. Não liga nada: `material_id`
+ * só muda quando uma pessoa confirma. Nunca lança: qualquer falha é registrada e a aprovação segue.
+ * Devolve quantos itens ganharam sugestão.
+ */
+export async function prepararSugestoes(ctx: Contexto, orcamentoId: string): Promise<number> {
+  try {
+    if (!ctx.env.ANTHROPIC_API_KEY) return 0;
+    const db = ctx.env.DB;
+    const { results } = await db
+      .prepare(
+        `SELECT i.id, i.versao, i.nome, i.unidade, i.orcamento_id
+           FROM orcamento_itens i
+           JOIN orcamentos o ON o.id = i.orcamento_id AND o.excluido_em IS NULL AND o.situacao IN ('Aprovado', 'Parcialmente aprovado')
+           LEFT JOIN orcamento_ambientes a ON a.id = i.ambiente_id
+          WHERE i.orcamento_id = ? AND i.excluido_em IS NULL AND i.tipo = 'Materiais' AND i.material_id IS NULL AND i.material_sugerido_id IS NULL
+            AND (a.id IS NULL OR a.excluido_em IS NULL) AND (o.situacao = 'Aprovado' OR a.aprovado = 1)
+          ORDER BY i.criado_em, i.id LIMIT ?`,
+      )
+      .bind(orcamentoId, LIMITE_DE_ITENS)
+      .all<{ id: string; versao: number; nome: string | null; unidade: string | null; orcamento_id: string }>();
+    if (results.length === 0) return 0;
+    const materiais = (await db.prepare('SELECT id, nome, unidade FROM materiais WHERE excluido_em IS NULL AND catalogo = 0').all<{ id: string; nome: string; unidade: string }>()).results;
+    const itens: ItemRevisar[] = results.map((i) => ({
+      itemId: i.id, orcamentoId: i.orcamento_id, producaoId: '', projeto: '', nome: (i.nome ?? '').trim(), unidade: (i.unidade ?? '').trim(), quantidade: null, motivo: 'sem_cadastro', sugestaoMaterialId: null,
+    }));
+    const sugestoes = await sugerirLigacoes(ctx.env, itens, materiais);
+    // Quem aprovou (vendas) não edita os itens: a gravação é automática, em nome dele.
+    const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+    const versoes = new Map(results.map((i) => [i.id, i.versao]));
+    let guardadas = 0;
+    for (const s of sugestoes) {
+      try {
+        await alterar(automatico, 'orcamento_itens', s.itemId, { versao: versoes.get(s.itemId), dados: {} }, { material_sugerido_id: s.materialId });
+        guardadas++;
+      } catch (e) {
+        console.error('sugestão de material', e instanceof Error ? e.message : e);
+      }
+    }
+    return guardadas;
+  } catch (e) {
+    console.error('agente de compras', e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
