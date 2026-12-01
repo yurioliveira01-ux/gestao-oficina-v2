@@ -258,6 +258,22 @@ export const TABELAS = {
       observacoes: t('Observações'),
       prazo_na_conclusao: d('Prazo na data da conclusão'),
       equipe_na_conclusao: t('Equipe na data da conclusão'),
+      compras_conferida_em: { tipo: 'datahora', rotulo: 'Lista de compras conferida em', sistema: true },
+      compras_conferida_por: t('Lista de compras conferida por', { sistema: true }),
+      compras_conferida_assinatura: t('Assinatura da lista de compras conferida', { sistema: true }),
+    },
+  },
+
+  compras_ajustes: {
+    rotulo: 'Ajustes da lista de compras',
+    titulo: (x) => `Ajuste ${texto(x.acao)}`.trim(),
+    campos: {
+      producao_id: r('Projeto', 'producao', { obrigatorio: true }),
+      material_id: r('Material', 'materiais', { obrigatorio: true }),
+      acao: e('Ajuste', O.ACOES_AJUSTE_COMPRA, { obrigatorio: true }),
+      material_novo_id: r('Material no lugar', 'materiais'),
+      quantidade: n('Quantidade a comprar', { min: 0 }),
+      observacao: t('Observação'),
     },
   },
 
@@ -283,6 +299,7 @@ export const TABELAS = {
     campos: {
       nome: t('Material', { obrigatorio: true }),
       tipo: t('Tipo de material'),
+      categoria: e('Categoria (compras)', O.CATEGORIAS_MATERIAL),
       fornecedor: t('Fornecedor'),
       descricao: t('Descrição'),
       unidade: t('Unidade', { obrigatorio: true }),
