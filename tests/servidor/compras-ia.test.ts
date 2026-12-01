@@ -225,3 +225,19 @@ describe('Workers AI (sem chave externa)', () => {
     expect(chamadas).toHaveLength(1);
   });
 });
+
+describe('mensagem de um projeto', () => {
+  it('com producaoId, a mensagem leva só o que falta comprar daquele projeto, sem nome de projeto', async () => {
+    const c = await cenario();
+    const outro = await criar('orcamentos', { nome_projeto: 'Quarto do Zé', modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' }, TAINA);
+    const prod = await criar('producao', { orcamento_id: outro.id, nome_projeto: 'Quarto do Zé', etapa: 'Projeto executivo' });
+    const amb = await criar('orcamento_ambientes', { orcamento_id: outro.id, nome: 'Quarto', ordem: 0, aprovado: true }, TAINA);
+    await criar('orcamento_itens', { orcamento_id: outro.id, ambiente_id: amb.id, tipo: 'Materiais', material_id: c.fita.id, nome: 'Fita', unidade: 'm', quantidade: 77, perda: 0, ordem: 1 }, TAINA);
+    const doOutro = await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', producaoId: prod.id });
+    expect(doOutro.status).toBe(200);
+    expect(doOutro.corpo.texto).toContain('- Fita de borda branca: 77 m');
+    expect(doOutro.corpo.texto).not.toContain('MDF Branco');
+    expect(doOutro.corpo.texto).not.toContain('Zé');
+    expect((await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', producaoId: 'nao-existe' })).status).toBe(404);
+  });
+});

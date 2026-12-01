@@ -154,3 +154,70 @@ describe('mensagem fixa ao fornecedor', () => {
     expect(texto.toLowerCase()).toContain('preço');
   });
 });
+
+describe('lista de cada projeto', () => {
+  const proj = (l: ReturnType<typeof calcularCompras>, id: string) => l.projetos.find((p) => p.producaoId === id)!;
+
+  it('cada projeto tem a sua lista, com o abate do estoque na ordem de reserva', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('pB', '2026-12-20'), projeto('pA', '2026-12-05')],
+      materiais: [material('m1')],
+      itens: [item('iB', 'pB', 'm1', 6), item('iA', 'pA', 'm1', 6)],
+      saldos: new Map([['m1', 8]]),
+    }));
+    expect(proj(l, 'pA').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, doEstoque: 6, comprar: 0 }]);
+    expect(proj(l, 'pB').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, doEstoque: 2, comprar: 4 }]);
+    expect(l.projetos.map((p) => p.producaoId)).toEqual(['pA', 'pB']); // na ordem de reserva
+  });
+
+  it('mostra o que já saiu do estoque para o projeto: precisa − retirado = do estoque + comprar', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10, { perda: 10 })],
+      saldos: new Map([['m1', 3]]), retirado: new Map([['p1|m1', 4]]),
+    }));
+    expect(proj(l, 'p1').linhas[0]).toMatchObject({ precisa: 11, retirado: 4, doEstoque: 3, comprar: 4, fornecedor: 'Gasômetro', nome: 'Material m1', unidade: 'chapa' });
+  });
+
+  it('o material totalmente coberto pelo estoque continua na lista do projeto, com comprar 0', () => {
+    const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 2)], saldos: new Map([['m1', 50]]) }));
+    expect(proj(l, 'p1').linhas).toMatchObject([{ precisa: 2, doEstoque: 2, comprar: 0 }]);
+    expect(l.grupos).toHaveLength(0); // e a compra geral não tem nada a comprar
+  });
+
+  it('projeto sem item ligado aparece com a lista vazia; o custo do projeto soma só o que falta comprar', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('vazio', '2026-12-01'), projeto('p1', '2026-12-02')],
+      materiais: [material('m1', { custoUnitario: 10 })], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', 2]]),
+    }));
+    expect(proj(l, 'vazio').linhas).toEqual([]);
+    expect(proj(l, 'p1').custoEstimado).toBe(30); // faltam 3 × R$ 10
+  });
+
+  it('linhas do projeto saem por fornecedor (sem fornecedor por último) e depois por nome', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [material('a', { nome: 'Zebra', fornecedor: 'Beta' }), material('b', { nome: 'Alfa', fornecedor: null }), material('c', { nome: 'Cola', fornecedor: 'Alfa Ltda' }), material('d', { nome: 'Aba', fornecedor: 'Beta' })],
+      itens: ['a', 'b', 'c', 'd'].map((m, i) => item(`i${i}`, 'p1', m, 1)),
+    }));
+    expect(proj(l, 'p1').linhas.map((x) => x.nome)).toEqual(['Cola', 'Aba', 'Zebra', 'Alfa']);
+  });
+
+  it('a reposição do estoque mínimo fica separada dos projetos', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [material('m1', { estoqueMinimo: 5 }), material('m2', { nome: 'Fita', unidade: 'm', estoqueMinimo: 4, fornecedor: null })],
+      itens: [item('i1', 'p1', 'm1', 4)], saldos: new Map([['m1', 6], ['m2', 1]]),
+    }));
+    expect(proj(l, 'p1').linhas[0].comprar).toBe(0); // o projeto não leva a reposição
+    expect(l.reposicao).toMatchObject([{ materialId: 'm1', reposicao: 3, fornecedor: 'Gasômetro' }, { materialId: 'm2', reposicao: 3, fornecedor: null }]);
+  });
+
+  it('semValores zera o custo também nos projetos e na reposição', () => {
+    const l = semValores(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1', { estoqueMinimo: 9 })], itens: [item('i1', 'p1', 'm1', 3)],
+    })));
+    expect(proj(l, 'p1').custoEstimado).toBeNull();
+    expect(proj(l, 'p1').linhas.every((x) => x.custoEstimado === null)).toBe(true);
+    expect(l.reposicao.every((x) => x.custoEstimado === null)).toBe(true);
+  });
+});
