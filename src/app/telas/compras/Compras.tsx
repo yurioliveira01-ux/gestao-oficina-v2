@@ -231,11 +231,26 @@ function Revisar({ itens, iaDisponivel, aoLigar, embutido = false, producaoId }:
 const quando = (iso: string) =>
   new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
+/** Como está a revisão da lista do projeto: quem revisou e quando, ou se a lista mudou depois. */
+function SeloDaRevisao({ projeto }: { projeto: ProjetoCompra }) {
+  const c = projeto.conferencia;
+  if (!c) return <span className="selo">Ainda não revisada</span>;
+  return c.vigente ? (
+    <span className="selo" title="A lista continua como estava quando foi revisada.">
+      Revisada por {c.por} · {quando(c.em)}
+    </span>
+  ) : (
+    <span className="selo alerta" title="Mudou o estoque ou a quantidade desde a revisão.">
+      A lista mudou desde a revisão de {c.por} ({quando(c.em)})
+    </span>
+  );
+}
+
 /** O botão Revisar do projeto: quem confere a lista dele (total necessário, em estoque, a comprar) e quando. */
-function Conferencia({ projeto, pendentes, aoConferir }: { projeto: ProjetoCompra; pendentes: number; aoConferir: () => Promise<void> }) {
+function BotaoRevisar({ projeto, pendentes, aoConferir }: { projeto: ProjetoCompra; pendentes: number; aoConferir: () => Promise<void> }) {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-  const c = projeto.conferencia;
+  const vigente = projeto.conferencia?.vigente === true;
   async function conferir() {
     setOcupado(true);
     setErro(null);
@@ -249,30 +264,21 @@ function Conferencia({ projeto, pendentes, aoConferir }: { projeto: ProjetoCompr
     }
   }
   return (
-    <div className="conferencia">
-      {c?.vigente && (
-        <span className="selo" title="A lista continua como estava quando foi revisada.">
-          Revisada por {c.por} · {quando(c.em)}
-        </span>
-      )}
-      {c && !c.vigente && (
-        <span className="selo alerta" title="Mudou o estoque ou a quantidade desde a revisão.">
-          A lista mudou desde a revisão de {c.por} ({quando(c.em)})
-        </span>
-      )}
-      <button className={c?.vigente ? 'secundario' : 'primario'} disabled={ocupado || pendentes > 0} title={pendentes > 0 ? 'Ligue os itens sem material deste projeto antes de revisar.' : undefined} onClick={conferir}>
-        {c?.vigente ? 'Revisar de novo' : 'Revisar'}
+    <>
+      <button className={vigente ? 'secundario' : 'primario'} disabled={ocupado || pendentes > 0} title={pendentes > 0 ? 'Ligue os itens sem material deste projeto antes de revisar.' : undefined} onClick={conferir}>
+        {vigente ? 'Revisar de novo' : 'Revisar'}
       </button>
       {pendentes > 0 && <span className="fino">Ligue os itens sem material primeiro</span>}
       {erro && <span className="erro" role="alert">{erro}</span>}
-    </div>
+    </>
   );
 }
 
 /** Uma linha de fornecedor dentro da lista do projeto. */
 function CartaoDoProjeto({
-  projeto, revisar, veCustos, iaDisponivel, aoCopiar, aoLigar,
+  projeto, revisar, veCustos, iaDisponivel, aoCopiar, aoLigar, abertoInicial,
 }: {
+  abertoInicial: boolean;
   projeto: ProjetoCompra;
   revisar: ItemRevisar[];
   veCustos: boolean;
@@ -281,25 +287,58 @@ function CartaoDoProjeto({
   aoLigar: () => Promise<void>;
 }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [aberto, setAberto] = useState(abertoInicial);
+  const aComprar = projeto.linhas.filter((l) => l.comprar > 0).length;
   const fornecedoresAComprar = [...new Set(projeto.linhas.filter((l) => l.comprar > 0 && temFornecedorParaMensagem(l.fornecedor, l.grupo)).map((l) => l.fornecedor))];
   let grupoAnterior: string | undefined;
   return (
-    <div className="cartao sem-margem cartao-projeto">
-      <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
+    <div className={`cartao sem-margem cartao-projeto${aberto ? ' aberto' : ''}`}>
+      <div className="cartao-projeto-topo" onClick={() => setAberto(!aberto)}>
         <div>
           <h2 style={{ margin: 0 }}>{projeto.nome}</h2>
           <span className="fino">{projeto.etapa}</span>
         </div>
-        <div className="acoes" style={{ gap: 12 }}>
-          <Conferencia projeto={projeto} pendentes={revisar.length} aoConferir={aoLigar} />
-          {veCustos && projeto.custoEstimado !== null && (
+        <div className="selos-do-projeto">
+          <span className="selo">{projeto.linhas.length} {projeto.linhas.length === 1 ? 'material' : 'materiais'}</span>
+          {aComprar > 0 ? <span className="selo alerta">{aComprar} para comprar</span> : projeto.linhas.length > 0 && <span className="selo">tudo coberto pelo estoque</span>}
+          {revisar.length > 0 && <span className="selo alerta">{revisar.length} sem material</span>}
+          <SeloDaRevisao projeto={projeto} />
+          {veCustos && projeto.custoEstimado !== null && projeto.custoEstimado > 0 && (
             <span>
               <span className="fino">A comprar: </span>
               <strong>{reais(projeto.custoEstimado)}</strong>
             </span>
           )}
         </div>
+        <button
+          className="secundario"
+          aria-expanded={aberto}
+          onClick={(e) => {
+            e.stopPropagation();
+            setAberto(!aberto);
+          }}
+        >
+          {aberto ? 'Fechar' : 'Abrir'}
+        </button>
       </div>
+      {aberto && (
+        <div className="cartao-projeto-corpo">
+          <div className="acoes comandos-do-projeto">
+            <BotaoRevisar projeto={projeto} pendentes={revisar.length} aoConferir={aoLigar} />
+            {fornecedoresAComprar.map((f) => (
+              <button
+                key={f ?? 'sem'}
+                className="secundario"
+                disabled={ocupado !== null}
+                onClick={async () => {
+                  setOcupado(f ?? 'sem');
+                  await aoCopiar(f, projeto.producaoId).finally(() => setOcupado(null));
+                }}
+              >
+                Copiar mensagem — {f ?? 'Sem fornecedor'}
+              </button>
+            ))}
+          </div>
       {projeto.linhas.length === 0 ? (
         <p className="fino" style={{ padding: '0 16px 12px' }}>Nenhum item de material ligado ao estoque neste projeto ainda.</p>
       ) : (
@@ -352,66 +391,91 @@ function CartaoDoProjeto({
           </table>
         </div>
       )}
-      {fornecedoresAComprar.length > 0 && (
-        <div className="acoes" style={{ padding: '12px 16px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
-          {fornecedoresAComprar.map((f) => (
-            <button
-              key={f ?? 'sem'}
-              className="secundario"
-              disabled={ocupado !== null}
-              onClick={async () => {
-                setOcupado(f ?? 'sem');
-                await aoCopiar(f, projeto.producaoId).finally(() => setOcupado(null));
-              }}
-            >
-              Copiar mensagem — {f ?? 'Sem fornecedor'}
-            </button>
-          ))}
+      {revisar.length > 0 && <Revisar embutido producaoId={projeto.producaoId} itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
         </div>
       )}
-      {revisar.length > 0 && <Revisar embutido producaoId={projeto.producaoId} itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
     </div>
   );
 }
 
-function Reposicao({ linhas, veCustos }: { linhas: LinhaReposicao[]; veCustos: boolean }) {
-  if (linhas.length === 0) return null;
+/** Aba de reposição: o que está abaixo do estoque mínimo, por fornecedor. MDF e fita de borda não entram (são comprados por projeto). */
+function AbaReposicao({ linhas, veCustos, aoCopiar }: { linhas: LinhaReposicao[]; veCustos: boolean; aoCopiar: (fornecedor: string | null) => Promise<void> }) {
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const porFornecedor = new Map<string | null, LinhaReposicao[]>();
+  for (const l of linhas) porFornecedor.set(l.fornecedor, [...(porFornecedor.get(l.fornecedor) ?? []), l]);
   return (
-    <div className="cartao sem-margem">
-      <div style={{ padding: '12px 16px' }}>
-        <h2 style={{ margin: 0 }}>Reposição do estoque</h2>
-        <p className="fino" style={{ margin: 0 }}>Materiais abaixo do estoque mínimo. Não é de nenhum projeto.</p>
-      </div>
-      <div className="rolagem">
-        <table className="tabela">
-          <thead>
-            <tr>
-              <th>Material</th>
-              <th>Em estoque</th>
-              <th>Mínimo</th>
-              <th>Repor</th>
-              {veCustos && <th className="col-custo">Custo estimado</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {linhas.map((l) => (
-              <tr key={l.materialId}>
-                <td>
-                  <strong>{l.nome}</strong>
-                  <span className="fino bloco">{nomeDoGrupo(l.fornecedor, l.grupo)}</span>
-                </td>
-                <td className="valor">{qtd(l.saldo, l.unidade)}</td>
-                <td className="valor">{qtd(l.estoqueMinimo)}</td>
-                <td className="valor">
-                  <strong>{qtd(l.reposicao, l.unidade)}</strong>
-                </td>
-                {veCustos && <td className="valor col-custo">{reais(l.custoEstimado)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+    <>
+      <p className="fino">Materiais abaixo do estoque mínimo, por fornecedor. Não é de nenhum projeto. MDF e fita de borda não entram: são comprados por projeto.</p>
+      {linhas.length === 0 && (
+        <div className="cartao">
+          <p>Nada para repor agora.</p>
+          <p className="fino">Nenhum material está abaixo do estoque mínimo.</p>
+        </div>
+      )}
+      {[...porFornecedor].map(([fornecedor, itens]) => {
+        const total = itens.reduce((t, l) => t + (l.custoEstimado ?? 0), 0);
+        return (
+          <div className="cartao sem-margem" key={fornecedor ?? '—'}>
+            <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
+              <div>
+                <h2 style={{ margin: 0 }}>{nomeDoGrupo(fornecedor)}</h2>
+                <span className="fino">{itens.length} {itens.length === 1 ? 'item' : 'itens'} abaixo do mínimo</span>
+              </div>
+              <button
+                className="secundario"
+                disabled={ocupado !== null}
+                onClick={async () => {
+                  setOcupado(fornecedor ?? 'sem');
+                  await aoCopiar(fornecedor).finally(() => setOcupado(null));
+                }}
+              >
+                Copiar mensagem
+              </button>
+            </div>
+            <div className="rolagem">
+              <table className="tabela">
+                <thead>
+                  <tr>
+                    <th>Material</th>
+                    <th>Em estoque</th>
+                    <th>Mínimo</th>
+                    <th>Repor</th>
+                    {veCustos && <th className="col-custo">Custo estimado</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {itens.map((l) => (
+                    <tr key={l.materialId}>
+                      <td>
+                        <strong>{l.nome}</strong>
+                      </td>
+                      <td className="valor">{qtd(l.saldo, l.unidade)}</td>
+                      <td className="valor">{qtd(l.estoqueMinimo)}</td>
+                      <td className="valor">
+                        <strong>{qtd(l.reposicao, l.unidade)}</strong>
+                      </td>
+                      {veCustos && <td className="valor col-custo">{reais(l.custoEstimado)}</td>}
+                    </tr>
+                  ))}
+                </tbody>
+                {veCustos && (
+                  <tfoot>
+                    <tr>
+                      <td colSpan={4}>
+                        <strong>Total estimado</strong>
+                      </td>
+                      <td className="valor col-custo">
+                        <strong>{reais(total)}</strong>
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -422,14 +486,14 @@ export function Compras() {
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [textoParaCopiar, setTextoParaCopiar] = useState<string | null>(null);
   const [erroMensagem, setErroMensagem] = useState<string | null>(null);
-  const [aba, setAba] = useState<'projetos' | 'fornecedor'>('projetos');
+  const [aba, setAba] = useState<'projetos' | 'reposicao' | 'fornecedor'>('projetos');
 
-  async function copiar(fornecedor: string | null, producaoId?: string) {
+  async function copiar(fornecedor: string | null, producaoId?: string, reposicao = false) {
     setMensagem(null);
     setTextoParaCopiar(null);
     setErroMensagem(null);
     try {
-      const r = await api<{ texto: string; porIA: boolean }>('POST', '/api/compras/mensagem', producaoId ? { fornecedor, producaoId } : { fornecedor });
+      const r = await api<{ texto: string; porIA: boolean }>('POST', '/api/compras/mensagem', producaoId ? { fornecedor, producaoId } : reposicao ? { fornecedor, reposicao: true } : { fornecedor });
       try {
         await navigator.clipboard.writeText(r.texto);
         setMensagem(`Mensagem copiada${r.porIA ? ' (escrita com IA: leia antes de enviar)' : ''}. É só colar no WhatsApp.`);
@@ -473,31 +537,39 @@ export function Compras() {
         <button role="tab" aria-selected={aba === 'projetos'} className={aba === 'projetos' ? 'aba-ativa' : ''} onClick={() => setAba('projetos')}>
           Por projeto
         </button>
+        <button role="tab" aria-selected={aba === 'reposicao'} className={aba === 'reposicao' ? 'aba-ativa' : ''} onClick={() => setAba('reposicao')}>
+          Reposição{lista.reposicao.length > 0 ? ` (${lista.reposicao.length})` : ''}
+        </button>
         <button role="tab" aria-selected={aba === 'fornecedor'} className={aba === 'fornecedor' ? 'aba-ativa' : ''} onClick={() => setAba('fornecedor')}>
           Resumo por fornecedor
         </button>
       </div>
       {aba === 'projetos' ? (
         <>
-          {lista.projetos.length === 0 && lista.reposicao.length === 0 && (
+          <p className="fino">Cada projeto é um cartão. Abra para ver a lista, revisar, copiar a mensagem ao fornecedor e ligar itens sem material.</p>
+          {lista.projetos.length === 0 && (
             <div className="cartao">
-              <p>Nada para comprar agora.</p>
+              <p>Nenhum projeto para comprar agora.</p>
               <p className="fino">Nenhum projeto está em “Projeto executivo” ou “Compra de materiais” com orçamento aprovado.</p>
             </div>
           )}
-          {lista.projetos.map((p) => (
-            <CartaoDoProjeto
-              key={p.producaoId}
-              projeto={p}
-              revisar={lista.revisar.filter((r) => r.producaoId === p.producaoId)}
-              veCustos={veCustos}
-              iaDisponivel={lista.iaDisponivel}
-              aoCopiar={copiar}
-              aoLigar={carregar}
-            />
-          ))}
-          <Reposicao linhas={lista.reposicao} veCustos={veCustos} />
+          <div className="grade-projetos">
+            {lista.projetos.map((p) => (
+              <CartaoDoProjeto
+                key={p.producaoId}
+                abertoInicial={lista.projetos.length === 1}
+                projeto={p}
+                revisar={lista.revisar.filter((r) => r.producaoId === p.producaoId)}
+                veCustos={veCustos}
+                iaDisponivel={lista.iaDisponivel}
+                aoCopiar={copiar}
+                aoLigar={carregar}
+              />
+            ))}
+          </div>
         </>
+      ) : aba === 'reposicao' ? (
+        <AbaReposicao linhas={lista.reposicao} veCustos={veCustos} aoCopiar={(f) => copiar(f, undefined, true)} />
       ) : (
         <>
           <p className="fino">Tudo o que falta comprar, de todos os projetos e da reposição, junto por fornecedor. Serve para fazer um pedido só a cada fornecedor.</p>

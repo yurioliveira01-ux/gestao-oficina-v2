@@ -323,3 +323,18 @@ describe('sugestões de um projeto só', () => {
     expect((await chamar(MATHEUS, 'POST', '/api/compras/sugestoes', { producaoId: 'nao-existe' })).status).toBe(404);
   });
 });
+
+describe('mensagem de reposição', () => {
+  it('com reposicao: true, a mensagem leva só o que falta para o estoque mínimo daquele fornecedor', async () => {
+    const c = await cenario(); // tem projeto com itens do fornecedor Gasômetro
+    const dob = await criar('materiais', { nome: 'Dobradiça de reposição', tipo: 'ferragens', categoria: 'ferragens', unidade: 'un', estoque_minimo: 10, custo_unitario: 4 });
+    await criar('movimentacoes', { material_id: dob.id, sentido: 'entrada', quantidade: 2, data: '2026-12-01' }, MATHEUS);
+    const r = await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'HD Ferragens', reposicao: true });
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200);
+    expect(r.corpo.texto).toContain('- Dobradiça de reposição: 8 un');
+    expect(r.corpo.texto).not.toContain('MDF Branco');
+    expect(r.corpo.texto).not.toContain('R$');
+    expect((await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', reposicao: true })).status).toBe(404); // sem reposição nesse fornecedor
+    expect(c.mdf.id).toBeTruthy();
+  });
+});

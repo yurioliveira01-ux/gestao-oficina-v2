@@ -159,6 +159,14 @@ app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'),
     if (!linhas?.length) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor neste projeto agora.');
     return c.json(await redigirMensagem(c.env, dados.fornecedor, linhas));
   }
+  if (dados.reposicao === true) {
+    // Mensagem de reposição: só o que falta para o estoque mínimo, deste fornecedor.
+    const linhas = lista.reposicao
+      .filter((l) => l.fornecedor === dados.fornecedor)
+      .map((l) => ({ materialId: l.materialId, nome: l.nome, unidade: l.unidade, necessario: 0, saldo: l.saldo, comprar: 0, reposicao: l.reposicao, projetos: [], custoEstimado: null }));
+    if (!linhas.length) throw new ErroApi(404, 'sem_itens', 'Não há reposição de estoque deste fornecedor agora.');
+    return c.json(await redigirMensagem(c.env, dados.fornecedor, linhas));
+  }
   const grupo = lista.grupos.find((g) => g.fornecedor === dados.fornecedor && !g.categoria);
   if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
   return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));

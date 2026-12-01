@@ -18,6 +18,11 @@ const R = String(Date.now()).slice(-6);
     page.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', email, e.message); process.exitCode = 1; });
     return page;
   }
+  /** Os projetos são cartões fechados: abre o cartão para ver a lista e os comandos. */
+  const abrir_ = async (cartao) => {
+    const botao = cartao.getByRole('button', { name: 'Abrir', exact: true });
+    if (await botao.count()) await botao.click();
+  };
   const foto = (p, n) => OUT && p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });
   const api = async (p, metodo, caminho, corpo) => {
     const r = await p.evaluate(async ([m, c, b]) => {
@@ -43,6 +48,12 @@ const R = String(Date.now()).slice(-6);
   await item({ nome: MDF, material_id: mdf.id });
   await item({ nome: `fita de borda branca ${R}`, unidade: 'm', quantidade: 30, material_sugerido_id: fita.id });
 
+  // Reposição: uma ferragem abaixo do mínimo (HD Ferragens) e um MDF abaixo do mínimo (que NÃO deve aparecer).
+  const FERR = `Dobradiça Reposição ${R}`;
+  const MDFMIN = `MDF Mínimo ${R}`;
+  await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: FERR, tipo: 'ferragens', categoria: 'ferragens', unidade: 'un', estoque_minimo: 6, custo_unitario: 3 } });
+  await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: MDFMIN, tipo: 'mdf', categoria: 'mdf', unidade: 'chapa', estoque_minimo: 9, custo_unitario: 200 } });
+
   // Estoque de hoje: 1 chapa de MDF (o projeto precisa de 4: faltam 3).
   await api(yuri, 'POST', '/api/t/movimentacoes', { dados: { material_id: mdf.id, sentido: 'entrada', quantidade: 1, data: '2026-11-30' } });
 
@@ -51,6 +62,11 @@ const R = String(Date.now()).slice(-6);
   await yuri.getByRole('heading', { name: 'Lista de compras', level: 1 }).waitFor();
   const cartao = yuri.locator('.cartao-projeto', { has: yuri.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
   await cartao.waitFor();
+  // Fechado, o cartão mostra só o resumo (e não a tabela).
+  (await cartao.getByRole('columnheader', { name: 'Total necessário' }).count()) === 0 ? ok('o projeto aparece como cartão fechado, só com o resumo') : falha('o cartão já veio aberto');
+  const resumo = await cartao.innerText();
+  /1 material/.test(resumo) && /1 sem material/.test(resumo) && /Ainda não revisada/.test(resumo) ? ok('o resumo do cartão mostra materiais, itens sem material e a revisão') : falha('resumo do cartão: ' + resumo.replace(/\s+/g, ' '));
+  await abrir_(cartao);
   for (const coluna of ['Total necessário', 'Em estoque', 'A comprar', 'Custo estimado'])
     (await cartao.getByRole('columnheader', { name: coluna }).count()) === 1 ? ok(`coluna "${coluna}" no projeto`) : falha(`falta a coluna "${coluna}"`);
   const linhaMdf = cartao.locator('table').first().locator('tr', { hasText: MDF });
@@ -82,6 +98,7 @@ const R = String(Date.now()).slice(-6);
   await matheus.getByRole('heading', { name: 'Lista de compras', level: 1 }).waitFor();
   const cartaoM = matheus.locator('.cartao-projeto', { has: matheus.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
   await cartaoM.waitFor();
+  await abrir_(cartaoM);
   (await matheus.getByRole('columnheader', { name: 'Custo estimado' }).count()) === 0 ? ok('almoxarifado não vê a coluna de custo') : falha('almoxarifado vê coluna de custo');
   (await matheus.locator('main, .pagina').first().innerText()).includes('R$') ? falha('almoxarifado vê "R$" na tela') : ok('almoxarifado não vê nenhum valor em reais');
   await foto(matheus, 'compras-02-almoxarifado');
@@ -104,6 +121,8 @@ const R = String(Date.now()).slice(-6);
   );
   await yuri.reload();
   const cartaoY = yuri.locator('.cartao-projeto', { has: yuri.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
+  await cartaoY.waitFor();
+  (await cartaoY.getByText(/Revisada por Matheus/).count()) ? ok('o resumo do cartão fechado já mostra quem revisou') : falha('o cartão fechado não mostra a revisão');
   await cartaoY.getByText(/Revisada por Matheus/).waitFor({ timeout: 8000 }).then(
     () => ok('o administrador também vê quem revisou'),
     () => falha('o administrador não viu a revisão'),
@@ -114,6 +133,21 @@ const R = String(Date.now()).slice(-6);
     () => falha('a revisão continuou valendo depois da mudança'),
   );
   await foto(yuri, 'compras-03-revisao');
+
+  // 3c. Aba Reposição: só reposição de estoque mínimo, por fornecedor; MDF fica de fora.
+  await yuri.getByRole('tab', { name: /^Reposição/ }).click();
+  const cartaoRep = yuri.locator('.cartao', { has: yuri.getByRole('heading', { name: 'HD Ferragens' }) });
+  await cartaoRep.waitFor({ timeout: 8000 });
+  (await cartaoRep.getByText(FERR).count()) ? ok('a aba Reposição lista a ferragem abaixo do mínimo, na HD Ferragens') : falha('ferragem fora da aba Reposição');
+  (await cartaoRep.getByRole('columnheader', { name: 'Repor' }).count()) ? ok('a aba Reposição mostra a coluna Repor') : falha('sem coluna Repor');
+  (await yuri.getByText(MDFMIN).count()) === 0 ? ok('MDF abaixo do mínimo não entra na reposição (é comprado por projeto)') : falha('MDF apareceu na reposição');
+  (await yuri.getByText(`Cozinha ${R}`).count()) === 0 ? ok('a aba Reposição não mostra projetos') : falha('projeto apareceu na aba Reposição');
+  await cartaoRep.getByRole('button', { name: 'Copiar mensagem' }).click();
+  await yuri.getByText('Mensagem copiada').waitFor({ timeout: 8000 }).catch(() => {});
+  const copiadoRep = await yuri.evaluate(() => navigator.clipboard.readText());
+  copiadoRep.includes(FERR) && /6 un/.test(copiadoRep) && !copiadoRep.includes('R$') ? ok('a mensagem de reposição traz o material e a quantidade, sem valores') : falha('mensagem de reposição: ' + copiadoRep.slice(0, 120));
+  await foto(yuri, 'compras-04-reposicao');
+  await yuri.getByRole('tab', { name: 'Por projeto' }).click();
 
   // 4. Copiar mensagem.
   await cartaoM.getByRole('button', { name: `Copiar mensagem — ${FORN}` }).click();

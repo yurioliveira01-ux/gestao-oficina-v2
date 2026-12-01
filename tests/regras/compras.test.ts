@@ -366,3 +366,26 @@ describe('assinatura da lista do projeto (para saber se a conferência ainda val
     expect(assinatura({ ...base(), itens: [item('i1', 'p1', 'm1', 5), item('i2', 'p1', 'm1', 2)] })).not.toBe(b);
   });
 });
+
+describe('reposição só do que não é comprado por demanda', () => {
+  it('MDF e fita de borda ficam fora da reposição (e do resumo por fornecedor), mesmo com estoque mínimo', () => {
+    const l = calcularCompras(entrada({
+      materiais: [
+        material('mdf', { nome: 'MDF Branco', tipo: 'mdf', estoqueMinimo: 10 }),
+        material('fita', { nome: 'Fita de borda branca', tipo: 'fita_de_borda', estoqueMinimo: 10 }),
+        material('dob', { nome: 'Dobradiça', tipo: 'ferragens', unidade: 'un', estoqueMinimo: 5 }),
+      ],
+      saldos: new Map([['mdf', 0], ['fita', 0], ['dob', 1]]),
+    }));
+    expect(l.reposicao.map((x) => x.materialId)).toEqual(['dob']);
+    expect(l.grupos.flatMap((g) => g.linhas.map((x) => x.materialId))).toEqual(['dob']);
+  });
+
+  it('o MDF de um projeto continua indo para a compra do projeto (só a reposição some)', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('mdf', { tipo: 'mdf', estoqueMinimo: 10 })], itens: [item('i1', 'p1', 'mdf', 4)], saldos: new Map([['mdf', 1]]),
+    }));
+    expect(l.projetos[0].linhas[0]).toMatchObject({ precisa: 4, doEstoque: 1, comprar: 3 });
+    expect(l.reposicao).toEqual([]);
+  });
+});

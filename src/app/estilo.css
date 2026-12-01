@@ -246,7 +246,15 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .abas button { padding: 10px 14px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-suave); white-space: nowrap; font-weight: 500; cursor: pointer; box-shadow: none; }
 .abas button[aria-selected='true'] { color: var(--acento-forte); border-color: var(--acento-forte); }
 .cartao-projeto, .revisar-do-projeto { margin-bottom: 14px; }
-.conferencia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.grade-projetos { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
+.grade-projetos .cartao-projeto { margin-bottom: 0; }
+.grade-projetos .cartao-projeto.aberto { grid-column: 1 / -1; }
+.cartao-projeto-topo { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; cursor: pointer; }
+.cartao-projeto-topo > button { align-self: flex-start; }
+.cartao-projeto.aberto .cartao-projeto-topo { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--borda); }
+.selos-do-projeto { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.selos-do-projeto .selo { margin-left: 0; }
+.comandos-do-projeto { padding: 12px 16px; justify-content: flex-start; flex-wrap: wrap; gap: 10px; align-items: center; }
 .revisar-do-projeto { border-top: 1px solid var(--borda); }
 
 .integrantes { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
