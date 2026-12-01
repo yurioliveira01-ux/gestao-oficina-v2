@@ -9,6 +9,9 @@ export type { CategoriaMaterial };
 
 const normalizar = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
+// Ferragens que no cadastro costumam vir como "insumos": a oficina decidiu que são ferragens.
+const FERRAGENS_PELO_NOME = /\b(divisor(?:es)? de talheres?|pivoltantes?|imas? de porta|fechos? toque|mini cantoneiras?|passa[\s-]?fios?|pinos? guia)\b/;
+
 /**
  * Sugere a categoria de um material pelo tipo e pelo nome do cadastro. Ordem: LED vence puxador, que vence o resto.
  * Ferramenta para puxador (fresa, gabarito, broca) não é puxador. O que não é de nenhuma categoria fica em "outros".
@@ -24,6 +27,6 @@ export function categoriaDoMaterial(m: { nome?: string | null; tipo?: string | n
   if (tipo === 'fita de borda') return !ehFita && /\b(mdf|chapa)\b/.test(nome) ? 'mdf' : 'fita_de_borda';
   if (tipo === 'mdf') return ehFita ? 'fita_de_borda' : 'mdf';
   if (ehFita) return 'fita_de_borda';
-  if (tipo === 'ferragens') return 'ferragens';
+  if (tipo === 'ferragens' || FERRAGENS_PELO_NOME.test(nome)) return 'ferragens';
   return 'outros';
 }

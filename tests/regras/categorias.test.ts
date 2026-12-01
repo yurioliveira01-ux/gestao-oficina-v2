@@ -49,8 +49,19 @@ describe('categoria do material', () => {
     expect(c('Puxador perfil LED IL330', 'ferragens')).toBe('led');
   });
 
+  it('divisor de talheres, pivoltante, ímã de porta, fecho toque, mini cantoneira, passa fio e pino guia são ferragens, mesmo cadastrados como insumos', () => {
+    for (const nome of ['Divisor De Talheres 445 x 485 - Branco', 'Pivoltante Para Porta (MARROM)', 'Ima de Porta Redondo', 'Ímã de porta', 'Fecho Toque Grande', 'Mini Cantoneira Preta', 'Passa Fio Branco Grande 60mm', 'Passa-fio preto', 'Pino Guia de Porta'])
+      expect(c(nome, 'insumos'), nome).toBe('ferragens');
+    expect(c('Pino Guia de Porta', null)).toBe('ferragens');
+  });
+
+  it('parecidos que não são desses sete continuam em "outros"', () => {
+    for (const nome of ['Divisor Acrílico 1M', 'Pino de Pinador F40 AFIX', 'Fio 1,5mm Cabo Flexivel Rolo', 'Cavilha de Madeira'])
+      expect(c(nome, 'insumos'), nome).toBe('outros');
+  });
+
   it('o que não é de nenhuma das cinco fica em "outros", sem chute', () => {
-    for (const nome of ['Cola Branca PVA', 'Broca 8mm Furadeira', 'Bucha Plastica 10mm', 'Thinner 18l', 'Divisor De Talheres 445 x 485 - Branco', 'cava'])
+    for (const nome of ['Cola Branca PVA', 'Broca 8mm Furadeira', 'Bucha Plastica 10mm', 'Thinner 18l', 'cava'])
       expect(c(nome, 'insumos'), nome).toBe('outros');
     expect(c('Qualquer coisa', null)).toBe('outros');
   });
