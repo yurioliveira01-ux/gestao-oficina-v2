@@ -1,0 +1,175 @@
+// Lista de compras: o que falta comprar para os projetos em "Projeto executivo" e "Compra de materiais",
+// por fornecedor. Função pura (sem banco): o Worker carrega os dados e chama calcularCompras.
+//
+// Regras: necessidade = quantidade × (1 + perda/100), menos o que já saiu do estoque para o projeto;
+// o saldo (nunca abaixo de zero) é reservado por ordem de projeto; o estoque mínimo gera reposição;
+// item sem cadastro, de catálogo, com unidade diferente ou sem quantidade positiva vai para "Revisar".
+
+export interface ProjetoEntrada {
+  producaoId: string;
+  orcamentoId: string;
+  nome: string;
+  etapa: string;
+  /** Chave de reserva já montada (texto comparável): quem vem antes reserva o estoque primeiro. */
+  ordem: string;
+}
+
+export interface ItemEntrada {
+  id: string;
+  orcamentoId: string;
+  /** Falso quando o item não conta (ambiente não aprovado em aprovação parcial). */
+  contar: boolean;
+  materialId: string | null;
+  /** Sugestão guardada da IA: nunca vale como ligação; só aparece em "Revisar". */
+  sugestaoMaterialId: string | null;
+  nome: string | null;
+  unidade: string | null;
+  quantidade: number | null;
+  perda: number;
+}
+
+export interface MaterialEntrada {
+  id: string;
+  nome: string;
+  unidade: string;
+  fornecedor: string | null;
+  custoUnitario: number | null;
+  estoqueMinimo: number | null;
+  catalogo: boolean;
+}
+
+export interface EntradaCompras {
+  projetos: ProjetoEntrada[];
+  itens: ItemEntrada[];
+  materiais: MaterialEntrada[];
+  saldos: Map<string, number>;
+  /** Já retirado do estoque para o projeto; chave `${producaoId}|${materialId}`. */
+  retirado: Map<string, number>;
+}
+
+export interface LinhaCompra {
+  materialId: string;
+  nome: string;
+  unidade: string;
+  necessario: number;
+  saldo: number;
+  comprar: number;
+  reposicao: number;
+  projetos: { producaoId: string; nome: string; quantidade: number }[];
+  custoEstimado: number | null;
+}
+
+export interface ItemRevisar {
+  itemId: string;
+  orcamentoId: string;
+  producaoId: string;
+  projeto: string;
+  nome: string;
+  unidade: string;
+  quantidade: number | null;
+  motivo: 'sem_cadastro' | 'unidade_diferente' | 'quantidade_invalida';
+  sugestaoMaterialId: string | null;
+}
+
+export interface ListaDeCompras {
+  grupos: { fornecedor: string | null; linhas: LinhaCompra[] }[];
+  revisar: ItemRevisar[];
+}
+
+/** Mesmo arredondamento de saldos em estoque.ts: sem resíduos como 0,30000000000000004. */
+const arredondar = (n: number) => Math.round(n * 1e9) / 1e9;
+const texto = (s: string | null | undefined) => (s ?? '').trim();
+const ptBR = new Intl.Collator('pt-BR');
+
+export function calcularCompras(e: EntradaCompras): ListaDeCompras {
+  const materiais = new Map(e.materiais.map((m) => [m.id, m]));
+  const projetos = [...e.projetos].sort((a, b) => a.ordem.localeCompare(b.ordem) || a.producaoId.localeCompare(b.producaoId));
+  // Cada orçamento pertence ao primeiro projeto (pela ordem) ligado a ele, para não contar o mesmo item duas vezes.
+  const projetoDoOrcamento = new Map<string, ProjetoEntrada>();
+  for (const p of projetos) if (!projetoDoOrcamento.has(p.orcamentoId)) projetoDoOrcamento.set(p.orcamentoId, p);
+
+  const revisar: ItemRevisar[] = [];
+  /** material → projeto → quantidade necessária (com perda), antes de abater o que já saiu. */
+  const necessidade = new Map<string, Map<string, number>>();
+
+  for (const item of e.itens) {
+    const projeto = projetoDoOrcamento.get(item.orcamentoId);
+    if (!projeto || !item.contar) continue;
+    const material = item.materialId ? materiais.get(item.materialId) : undefined;
+    const paraRevisar = (motivo: ItemRevisar['motivo']) => {
+      const sugestao = item.sugestaoMaterialId ? materiais.get(item.sugestaoMaterialId) : undefined;
+      revisar.push({
+        itemId: item.id, orcamentoId: item.orcamentoId, producaoId: projeto.producaoId, projeto: projeto.nome,
+        nome: texto(item.nome), unidade: texto(item.unidade), quantidade: item.quantidade ?? null, motivo,
+        sugestaoMaterialId: sugestao && !sugestao.catalogo ? sugestao.id : null,
+      });
+    };
+    if (!material || material.catalogo) paraRevisar('sem_cadastro');
+    else if (item.quantidade === null || !Number.isFinite(item.quantidade) || item.quantidade <= 0) paraRevisar('quantidade_invalida');
+    else if (texto(item.unidade).toLowerCase() !== texto(material.unidade).toLowerCase()) paraRevisar('unidade_diferente');
+    else {
+      const perda = Number.isFinite(item.perda) ? Math.min(100, Math.max(0, item.perda)) : 0;
+      const porProjeto = necessidade.get(material.id) ?? new Map<string, number>();
+      porProjeto.set(projeto.producaoId, arredondar((porProjeto.get(projeto.producaoId) ?? 0) + item.quantidade * (1 + perda / 100)));
+      necessidade.set(material.id, porProjeto);
+    }
+  }
+
+  const nomeDoProjeto = new Map(projetos.map((p) => [p.producaoId, p.nome]));
+  const porFornecedor = new Map<string | null, LinhaCompra[]>();
+
+  for (const m of e.materiais) {
+    if (m.catalogo) continue;
+    const saldo = Math.max(0, arredondar(e.saldos.get(m.id) ?? 0)); // saldo negativo herdado do v84 conta como zero
+    const porProjeto = necessidade.get(m.id) ?? new Map<string, number>();
+    let restante = saldo;
+    let comprar = 0;
+    let necessario = 0;
+    const origem: LinhaCompra['projetos'] = [];
+    for (const p of projetos) {
+      const bruta = porProjeto.get(p.producaoId);
+      if (bruta === undefined) continue;
+      const precisa = Math.max(0, arredondar(bruta - (e.retirado.get(`${p.producaoId}|${m.id}`) ?? 0)));
+      if (precisa <= 0) continue;
+      const usado = Math.min(precisa, restante);
+      restante = arredondar(restante - usado);
+      comprar = arredondar(comprar + (precisa - usado));
+      necessario = arredondar(necessario + precisa);
+      origem.push({ producaoId: p.producaoId, nome: nomeDoProjeto.get(p.producaoId) ?? '', quantidade: precisa });
+    }
+    const reposicao = Math.max(0, arredondar((m.estoqueMinimo ?? 0) - restante));
+    const total = arredondar(comprar + reposicao);
+    if (total <= 0) continue;
+    const fornecedor = texto(m.fornecedor) || null;
+    const linhas = porFornecedor.get(fornecedor) ?? [];
+    linhas.push({
+      materialId: m.id, nome: m.nome, unidade: m.unidade, necessario, saldo, comprar, reposicao, projetos: origem,
+      custoEstimado: m.custoUnitario === null ? null : arredondar(total * m.custoUnitario),
+    });
+    porFornecedor.set(fornecedor, linhas);
+  }
+
+  const grupos = [...porFornecedor.entries()]
+    .map(([fornecedor, linhas]) => ({ fornecedor, linhas: linhas.sort((a, b) => ptBR.compare(a.nome, b.nome)) }))
+    .sort((a, b) => (a.fornecedor === null ? 1 : b.fornecedor === null ? -1 : ptBR.compare(a.fornecedor, b.fornecedor)));
+  return { grupos, revisar };
+}
+
+/** A lista sem nenhum valor em reais (para o almoxarifado). */
+export function semValores(l: ListaDeCompras): ListaDeCompras {
+  return { grupos: l.grupos.map((g) => ({ ...g, linhas: g.linhas.map((x) => ({ ...x, custoEstimado: null })) })), revisar: l.revisar };
+}
+
+const numero = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
+/** Mensagem pronta para o fornecedor (modelo fixo): sem custos e sem nomes de projeto. */
+export function mensagemFixa(fornecedor: string | null, linhas: LinhaCompra[]): string {
+  const itens = linhas.map((l) => `- ${l.nome}: ${numero(arredondar(l.comprar + l.reposicao))} ${l.unidade}`);
+  return [
+    fornecedor ? `Olá, ${fornecedor}! Tudo bem?` : 'Olá! Tudo bem?',
+    'Preciso dos seguintes materiais:',
+    ...itens,
+    'Pode me confirmar o prazo de entrega e o preço, por favor?',
+    'Obrigado!',
+  ].join('\n');
+}

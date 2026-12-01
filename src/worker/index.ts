@@ -3,7 +3,10 @@
 
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
-import { exigirAdministrador, exigirLogin } from './auth';
+import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
+import { carregarEntrada, ligarItem, montarCompras } from './compras';
+import { iaConfigurada, redigirMensagem, sugerirLigacoes } from './compras-ia';
+import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
 import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
@@ -15,7 +18,7 @@ import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importaca
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
 import './orcamentos'; // ganchos: número do orçamento, cliente que acompanha a produção
-import type { RespostaEu } from '../shared/api';
+import type { RespostaCompras, RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
 
@@ -103,6 +106,41 @@ app.get('/api/mudancas', async (c) => c.json(await mudancasDesde(contexto(c), Nu
 // ---------------------------------------------------------------- lixeira, histórico e backup
 
 app.get('/api/lixeira', async (c) => c.json({ itens: await itensDaLixeira(contexto(c)) }));
+
+app.get('/api/compras', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const ctx = contexto(c);
+  const lista = await montarCompras(ctx);
+  const resposta: RespostaCompras = {
+    ...(ctx.usuario.perfil === 'almoxarifado' ? semValores(lista) : lista),
+    geradoEm: new Date().toISOString(),
+    iaDisponivel: iaConfigurada(c.env),
+  };
+  return c.json(resposta);
+});
+
+app.post('/api/compras/ligar', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (typeof dados.itemId !== 'string' || typeof dados.materialId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o item e o material.');
+  await ligarItem(contexto(c), dados.itemId, dados.materialId);
+  return c.json({ ok: true });
+});
+
+// Só sugere: não grava nada. Quem confirma a ligação é uma pessoa (/api/compras/ligar).
+app.post('/api/compras/sugestoes', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const entrada = await carregarEntrada(contexto(c));
+  const { revisar } = calcularCompras(entrada);
+  const comuns = entrada.materiais.filter((m) => !m.catalogo);
+  return c.json({ sugestoes: await sugerirLigacoes(c.env, revisar, comuns) });
+});
+
+// As linhas vêm do servidor, nunca do pedido.
+app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (dados.fornecedor !== null && typeof dados.fornecedor !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o fornecedor (ou null para "sem fornecedor").');
+  const grupo = (await montarCompras(contexto(c))).grupos.find((g) => g.fornecedor === dados.fornecedor);
+  if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
+  return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));
+});
 
 app.get('/api/historico', exigirAdministrador, async (c) => {
   const q = c.req.query();

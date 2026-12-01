@@ -148,6 +148,14 @@ export async function exigirLogin(c: Context<AppEnv>, next: Next) {
   await next();
 }
 
+/** Deixa passar só os perfis listados; os outros recebem 403. */
+export function exigirPerfil(...perfis: Perfil[]) {
+  return (c: Context<AppEnv>, next: Next) => {
+    if (!perfis.includes(c.get('usuario').perfil)) return c.json({ erro: 'sem_permissao', mensagem: 'Seu perfil não tem acesso a isso.' }, 403);
+    return next();
+  };
+}
+
 export function exigirAdministrador(c: Context<AppEnv>, next: Next) {
   if (c.get('usuario').perfil !== 'administrador')
     return c.json({ erro: 'sem_permissao', mensagem: 'Somente administradores podem fazer isso.' }, 403);

@@ -2,6 +2,7 @@
 
 import type { Perfil } from './opcoes';
 import type { NomeTabela, Registro } from './tabelas';
+import type { ListaDeCompras } from '../regras/compras';
 
 export type Acao = 'criar' | 'alterar' | 'excluir' | 'restaurar' | 'apagar';
 
@@ -102,3 +103,6 @@ export interface EntradaHistorico {
   antes: Record<string, unknown> | null;
   depois: Record<string, unknown> | null;
 }
+
+/** Lista de compras: calculada na hora (nunca guardada). O almoxarifado recebe `custoEstimado` sempre nulo. */
+export type RespostaCompras = ListaDeCompras & { geradoEm: string; iaDisponivel: boolean };

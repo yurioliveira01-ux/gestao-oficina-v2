@@ -1,7 +1,9 @@
 // Produção: o projeto guarda o cliente do orçamento ligado, para quem não vê os orçamentos
 // (o almoxarifado) saber de quem é cada projeto. Quando o cliente do orçamento muda, os projetos acompanham.
 
-import { alterar, registrarGancho, type Contexto } from './registros';
+import { alterar, criar, registrarGancho, type Contexto } from './registros';
+import type { Registro } from '../shared/tabelas';
+import { prepararSugestoes } from './compras-ia';
 
 registrarGancho('producao', {
   async antes(ctx, acao, atual, dados) {
@@ -28,4 +30,26 @@ export async function acompanharCliente(ctx: Contexto, orcamentoId: string, anti
     await alterar(automatico, 'producao', p.id, { versao: p.versao, dados: {} }, { cliente_id: novo }).catch((e) => console.error('cliente da produção', e));
   }
   return results.length;
+}
+
+/** Situações em que a venda conta como aprovada (total ou parcial). */
+export const SITUACOES_APROVADAS = ['Aprovado', 'Parcialmente aprovado'];
+
+/**
+ * Aprovar a venda cria o projeto na produção, na etapa "Projeto executivo". Se o orçamento já tem cartão
+ * (mesmo na lixeira), não cria outro. Depois, o agente de compras guarda as sugestões de material dos itens à mão.
+ */
+export async function criarProducaoDaAprovacao(ctx: Contexto, orcamento: Registro): Promise<void> {
+  try {
+    const existe = await ctx.env.DB.prepare('SELECT 1 AS x FROM producao WHERE orcamento_id = ?').bind(orcamento.id).first();
+    if (!existe) {
+      // Quem aprova (vendas) pode não editar a produção: a criação é automática, em nome dele.
+      const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+      await criar(automatico, 'producao', { dados: { orcamento_id: orcamento.id, nome_projeto: orcamento.nome_projeto, etapa: 'Projeto executivo' } });
+    }
+  } catch (e) {
+    console.error('produção da aprovação', e instanceof Error ? e.message : e);
+  }
+  // O agente deixa as sugestões de ligação prontas (mesmo quando o cartão já existia). Falha dele nunca atrapalha a aprovação.
+  await prepararSugestoes(ctx, orcamento.id);
 }

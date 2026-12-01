@@ -1,0 +1,156 @@
+// Regras da lista de compras: contas por código, sem banco.
+import { describe, expect, it } from 'vitest';
+import { calcularCompras, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
+
+const projeto = (id: string, ordem = '2026-12-01', nome = `Projeto ${id}`): ProjetoEntrada => ({ producaoId: id, orcamentoId: `o-${id}`, nome, etapa: 'Projeto executivo', ordem });
+const material = (id: string, extra: Partial<MaterialEntrada> = {}): MaterialEntrada => ({
+  id, nome: `Material ${id}`, unidade: 'chapa', fornecedor: 'Gasômetro', custoUnitario: 100, estoqueMinimo: null, catalogo: false, ...extra,
+});
+const item = (id: string, projetoId: string, materialId: string | null, quantidade: number | null, extra: Partial<ItemEntrada> = {}): ItemEntrada => ({
+  id, orcamentoId: `o-${projetoId}`, contar: true, materialId, sugestaoMaterialId: null, nome: 'Item', unidade: 'chapa', quantidade, perda: 0, ...extra,
+});
+const entrada = (e: Partial<EntradaCompras>): EntradaCompras => ({ projetos: [], itens: [], materiais: [], saldos: new Map(), retirado: new Map(), ...e });
+const linhas = (l: ReturnType<typeof calcularCompras>) => l.grupos.flatMap((g) => g.linhas);
+
+describe('necessidade e saldo', () => {
+  it('necessidade = quantidade × (1 + perda/100)', () => {
+    const l = linhas(calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10, { perda: 5 })] })));
+    expect(l[0].necessario).toBe(10.5);
+    expect(l[0].comprar).toBe(10.5);
+  });
+
+  it('o saldo desconta e comprar nunca fica negativo', () => {
+    const base = { projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10)] };
+    expect(linhas(calcularCompras(entrada({ ...base, saldos: new Map([['m1', 4]]) })))[0]).toMatchObject({ saldo: 4, comprar: 6 });
+    expect(linhas(calcularCompras(entrada({ ...base, saldos: new Map([['m1', 50]]) })))).toHaveLength(0);
+  });
+
+  it('dois projetos disputando o saldo: o de ordem menor reserva primeiro', () => {
+    const e = entrada({
+      projetos: [projeto('pB', '2026-12-20'), projeto('pA', '2026-12-05')],
+      materiais: [material('m1')],
+      itens: [item('iB', 'pB', 'm1', 6), item('iA', 'pA', 'm1', 6)],
+      saldos: new Map([['m1', 8]]),
+    });
+    const [l] = linhas(calcularCompras(e));
+    expect(l.comprar).toBe(4);
+    expect(l.projetos.map((p) => p.producaoId).sort()).toEqual(['pA', 'pB']);
+    // O A fica inteiro com o estoque (6) e o B leva 2 do estoque e compra 4: o total a comprar é 4.
+  });
+
+  it('reposição: o que falta para o mínimo entra, com ou sem projeto', () => {
+    const sem = linhas(calcularCompras(entrada({ materiais: [material('m1', { estoqueMinimo: 5 })], saldos: new Map([['m1', 2]]) })));
+    expect(sem[0]).toMatchObject({ necessario: 0, comprar: 0, reposicao: 3 });
+    const com = linhas(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1', { estoqueMinimo: 5 })], itens: [item('i1', 'p1', 'm1', 4)], saldos: new Map([['m1', 6]]),
+    })));
+    expect(com[0]).toMatchObject({ comprar: 0, reposicao: 3 }); // sobra 2 depois do projeto; mínimo 5
+  });
+
+  it('o que já saiu do estoque para o projeto abate a necessidade dele', () => {
+    const [l] = linhas(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10)], retirado: new Map([['p1|m1', 4]]),
+    })));
+    expect(l.necessario).toBe(6);
+    expect(l.comprar).toBe(6);
+  });
+
+  it('saldo negativo herdado conta como zero', () => {
+    const [l] = linhas(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', -3]]),
+    })));
+    expect(l).toMatchObject({ saldo: 0, comprar: 5 });
+  });
+
+  it('decimais não deixam resíduo: 0,1 + 0,2 = 0,3', () => {
+    const [l] = linhas(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1', { unidade: 'm' })],
+      itens: [item('i1', 'p1', 'm1', 0.1, { unidade: 'm' }), item('i2', 'p1', 'm1', 0.2, { unidade: 'm' })],
+    })));
+    expect(l.necessario).toBe(0.3);
+    expect(l.comprar).toBe(0.3);
+  });
+});
+
+describe('o que não entra nas contas', () => {
+  it('item com contar: false não entra', () => {
+    expect(linhas(calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 3, { contar: false })] })))).toHaveLength(0);
+  });
+
+  it('material de catálogo vai para Revisar como sem_cadastro', () => {
+    const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1', { catalogo: true })], itens: [item('i1', 'p1', 'm1', 3)] }));
+    expect(linhas(l)).toHaveLength(0);
+    expect(l.revisar).toMatchObject([{ itemId: 'i1', motivo: 'sem_cadastro', producaoId: 'p1', projeto: 'Projeto p1' }]);
+  });
+
+  it('item sem material_id vai para Revisar; a sugestão só segue se o material existe e não é de catálogo', () => {
+    const e = (sug: string | null) => calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1'), material('mc', { catalogo: true })], itens: [item('i1', 'p1', null, 2, { sugestaoMaterialId: sug })],
+    })).revisar[0];
+    expect(e('m1')).toMatchObject({ motivo: 'sem_cadastro', sugestaoMaterialId: 'm1' });
+    expect(e('mc').sugestaoMaterialId).toBeNull();
+    expect(e('sumiu').sugestaoMaterialId).toBeNull();
+    expect(e(null).sugestaoMaterialId).toBeNull();
+  });
+
+  it('unidade diferente e quantidade vazia, zero ou negativa vão para Revisar', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1')],
+      itens: [item('i1', 'p1', 'm1', 2, { unidade: 'm²' }), item('i2', 'p1', 'm1', null), item('i3', 'p1', 'm1', 0), item('i4', 'p1', 'm1', -1)],
+    }));
+    expect(linhas(l)).toHaveLength(0);
+    expect(l.revisar.map((r) => [r.itemId, r.motivo])).toEqual([
+      ['i1', 'unidade_diferente'], ['i2', 'quantidade_invalida'], ['i3', 'quantidade_invalida'], ['i4', 'quantidade_invalida'],
+    ]);
+  });
+});
+
+describe('saída agrupada', () => {
+  it('fornecedores em ordem pt-BR, sem fornecedor por último; linhas por nome; linha zerada some', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [
+        material('a', { nome: 'Fita', fornecedor: 'Ágata' }), material('b', { nome: 'Dobradiça', fornecedor: null }),
+        material('c', { nome: 'Cola', fornecedor: 'Zeta' }), material('d', { nome: 'Barra', fornecedor: 'Ágata' }), material('e', { nome: 'Sobra', fornecedor: 'Zeta' }),
+      ],
+      itens: ['a', 'b', 'c', 'd', 'e'].map((m, i) => item(`i${i}`, 'p1', m, 1)),
+      saldos: new Map([['e', 10]]),
+    }));
+    expect(l.grupos.map((g) => g.fornecedor)).toEqual(['Ágata', 'Zeta', null]);
+    expect(l.grupos[0].linhas.map((x) => x.nome)).toEqual(['Barra', 'Fita']);
+    expect(l.grupos[1].linhas.map((x) => x.nome)).toEqual(['Cola']);
+  });
+
+  it('custo estimado = (comprar + reposição) × custo; nulo sem custo; semValores zera só ele', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [material('m1', { custoUnitario: 12.5, estoqueMinimo: 2 }), material('m2', { custoUnitario: null })],
+      itens: [item('i1', 'p1', 'm1', 4), item('i2', 'p1', 'm2', 1)],
+    }));
+    const [a, b] = linhas(l);
+    expect(a.custoEstimado).toBe((4 + 2) * 12.5);
+    expect(b.custoEstimado).toBeNull();
+    const s = semValores(l);
+    expect(linhas(s).every((x) => x.custoEstimado === null)).toBe(true);
+    expect(linhas(s).map((x) => ({ ...x, custoEstimado: 0 }))).toEqual(linhas(l).map((x) => ({ ...x, custoEstimado: 0 })));
+    expect(s.revisar).toEqual(l.revisar);
+  });
+});
+
+describe('mensagem fixa ao fornecedor', () => {
+  it('traz cada material e quantidade, sem R$ e sem nome de projeto', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1', '2026-12-01', 'Cozinha da Maria')],
+      materiais: [material('m1', { nome: 'MDF Branco 18 mm', estoqueMinimo: 1 }), material('m2', { nome: 'Fita de borda', unidade: 'm' })],
+      itens: [item('i1', 'p1', 'm1', 4), item('i2', 'p1', 'm2', 30, { unidade: 'm' })],
+    }));
+    const texto = mensagemFixa('Gasômetro', linhas(l));
+    expect(texto).toContain('Gasômetro');
+    expect(texto).toContain('- MDF Branco 18 mm: 5 chapa');
+    expect(texto).toContain('- Fita de borda: 30 m');
+    expect(texto).not.toContain('R$');
+    expect(texto).not.toContain('Cozinha da Maria');
+    expect(texto.toLowerCase()).toContain('prazo');
+    expect(texto.toLowerCase()).toContain('preço');
+  });
+});

@@ -50,6 +50,7 @@ const Producao = lazy(() => import('./telas/Producao'), 'Producao');
 const Agenda = lazy(() => import('./telas/Agenda'), 'Agenda');
 const Estoque = lazy(() => import('./telas/estoque/Estoque'), 'Estoque');
 const EntradaSaida = lazy(() => import('./telas/estoque/EntradaSaida'), 'EntradaSaida');
+const Compras = lazy(() => import('./telas/compras/Compras'), 'Compras');
 const AguardandoCusto = lazy(() => import('./telas/estoque/AguardandoCusto'), 'AguardandoCusto');
 const Financeiro = lazy(() => import('./telas/financeiro/Financeiro'), 'Financeiro');
 const PosVenda = lazy(() => import('./telas/PosVenda'), 'PosVenda');
@@ -298,6 +299,8 @@ function Tela({ id, usuario, avisoAccess }: { id: IdTela; usuario: UsuarioAtual;
       return <Estoque />;
     case 'entrada-saida':
       return <EntradaSaida />;
+    case 'compras':
+      return <Compras />;
     case 'aguardando-custo':
       return <AguardandoCusto />;
     case 'financeiro':
