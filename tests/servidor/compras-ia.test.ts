@@ -41,8 +41,8 @@ async function criar(tabela: string, dados: Record<string, unknown>, email = YUR
 }
 
 async function cenario() {
-  const mdf = await criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 123.45 });
-  const fita = await criar('materiais', { nome: 'Fita de borda branca', tipo: 'Fita', unidade: 'm', fornecedor: 'Gasômetro', custo_unitario: 2.5 });
+  const mdf = await criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', categoria: 'outros', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 123.45 });
+  const fita = await criar('materiais', { nome: 'Fita de borda branca', tipo: 'Fita', categoria: 'outros', unidade: 'm', fornecedor: 'Gasômetro', custo_unitario: 2.5 });
   const catalogo = await criar('materiais', { nome: 'MDF de catálogo', unidade: 'chapa', catalogo: true });
   const marta = await criar('clientes', { nome: 'Marta Albuquerque', etapa: 'Fechado' });
   const o = await criar('orcamentos', { cliente_id: marta.id, nome_projeto: 'Cozinha da Marta', modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' }, TAINA);
@@ -222,6 +222,66 @@ describe('Workers AI (sem chave externa)', () => {
     const ai = comWorkersAI(() => ({ response: '[]' }));
     expect((await sugerir()).corpo.sugestoes).toEqual([{ itemId: c.i1.id, materialId: c.mdf.id }]);
     expect(ai).toHaveLength(0);
+    expect(chamadas).toHaveLength(1);
+  });
+});
+
+describe('mensagem de um projeto', () => {
+  it('com producaoId, a mensagem leva só o que falta comprar daquele projeto, sem nome de projeto', async () => {
+    const c = await cenario();
+    const outro = await criar('orcamentos', { nome_projeto: 'Quarto do Zé', modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' }, TAINA);
+    const prod = await criar('producao', { orcamento_id: outro.id, nome_projeto: 'Quarto do Zé', etapa: 'Projeto executivo' });
+    const amb = await criar('orcamento_ambientes', { orcamento_id: outro.id, nome: 'Quarto', ordem: 0, aprovado: true }, TAINA);
+    await criar('orcamento_itens', { orcamento_id: outro.id, ambiente_id: amb.id, tipo: 'Materiais', material_id: c.fita.id, nome: 'Fita', unidade: 'm', quantidade: 77, perda: 0, ordem: 1 }, TAINA);
+    const doOutro = await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', producaoId: prod.id });
+    expect(doOutro.status).toBe(200);
+    expect(doOutro.corpo.texto).toContain('- Fita de borda branca: 77 m');
+    expect(doOutro.corpo.texto).not.toContain('MDF Branco');
+    expect(doOutro.corpo.texto).not.toContain('Zé');
+    expect((await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', producaoId: 'nao-existe' })).status).toBe(404);
+  });
+});
+
+describe('só os materiais parecidos vão à IA, e a falha aparece', () => {
+  it('com centenas de materiais no estoque, o pedido leva só os candidatos', async () => {
+    const c = await cenario();
+    const linhas = Array.from({ length: 300 }, (_, i) => `('mx-${i}', 1, '2026-01-01T00:00:00.000Z', 's', '2026-01-01T00:00:00.000Z', 's', 'Parafuso ${i} cabeça chata', 'un', 0)`);
+    for (let i = 0; i < linhas.length; i += 100)
+      await env.DB.prepare(`INSERT INTO materiais (id, versao, criado_em, criado_por, alterado_em, alterado_por, nome, unidade, catalogo) VALUES ${linhas.slice(i, i + 100).join(',')}`).run();
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }])));
+    const s = await sugerir();
+    expect(s.corpo.sugestoes).toEqual([{ itemId: c.i1.id, materialId: c.mdf.id }]);
+    const enviado = JSON.parse(JSON.parse(String(chamadas[0].init.body)).messages[0].content);
+    expect(enviado.materiais.length).toBeLessThan(40);
+    expect(enviado.materiais.map((m: any) => m.id)).toContain(c.mdf.id);
+  });
+
+  it('a resposta diz se deu certo, se a IA está desligada ou se ela falhou (e por quê)', async () => {
+    const c = await cenario();
+    interceptar(() => texto('[]'));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'sem_ia' });
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }])));
+    expect((await sugerir()).corpo.status).toBe('ok');
+    interceptar(() => texto('[]'));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'ok' }); // não achou ligação segura: não é falha
+    interceptar(() => new Response('{"error":{"type":"authentication_error"}}', { status: 401 }));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'falhou', motivo: 'http_401' });
+    interceptar(() => Promise.reject(new Error('rede')));
+    expect((await sugerir()).corpo).toMatchObject({ status: 'falhou', motivo: 'rede' });
+    interceptar(() => texto('isto não é JSON'));
+    expect((await sugerir()).corpo).toMatchObject({ status: 'falhou', motivo: 'formato' });
+  });
+
+  it('se a chave da Anthropic falha, tenta o Workers AI da conta', async () => {
+    const c = await cenario();
+    comChave();
+    interceptar(() => new Response('sem crédito', { status: 402 }));
+    const ai = comWorkersAI(() => ({ response: JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }]) }));
+    const s = await sugerir();
+    expect(s.corpo).toMatchObject({ status: 'ok', sugestoes: [{ itemId: c.i1.id, materialId: c.mdf.id }] });
+    expect(ai).toHaveLength(1);
     expect(chamadas).toHaveLength(1);
   });
 });

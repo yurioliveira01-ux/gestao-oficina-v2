@@ -2,15 +2,21 @@
 // por fornecedor. É calculada na hora pelo servidor (nunca guardada). O almoxarifado confere e corrige a
 // seção "Revisar"; só administradores veem custos. A IA (opcional) sugere ligações e redige a mensagem.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RespostaCompras } from '../../../shared/api';
-import type { ItemRevisar } from '../../../regras/compras';
+import type { ItemRevisar, LinhaReposicao, ProjetoCompra } from '../../../regras/compras';
 import { api } from '../../api';
 import { useTabela } from '../../dados';
 import { useUsuario } from '../../sessao';
 import { mensagemDeErro } from '../../componentes/Formulario';
 import { reais } from '../../formato';
 import { qtd } from '../estoque/dados';
+import { NOME_CATEGORIA_MATERIAL } from '../../../regras/categorias';
+
+/** Nome do grupo de compra: o fornecedor; MDF e fita de borda não têm fornecedor definido. */
+const nomeDoGrupo = (fornecedor: string | null, categoria?: string | null) =>
+  fornecedor ?? (categoria === 'mdf' || categoria === 'fita_de_borda' ? `${NOME_CATEGORIA_MATERIAL[categoria]} · sem fornecedor` : 'Sem fornecedor');
+const temFornecedorParaMensagem = (fornecedor: string | null, categoria?: string | null) => fornecedor !== null || !(categoria === 'mdf' || categoria === 'fita_de_borda');
 
 const MOTIVOS: Record<ItemRevisar['motivo'], string> = {
   sem_cadastro: 'Sem material do estoque ligado',
@@ -53,7 +59,8 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
   return (
     <div className="cartao sem-margem">
       <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
-        <h2 style={{ margin: 0 }}>{grupo.fornecedor ?? 'Sem fornecedor'}</h2>
+        <h2 style={{ margin: 0 }}>{nomeDoGrupo(grupo.fornecedor, grupo.categoria)}</h2>
+        {temFornecedorParaMensagem(grupo.fornecedor, grupo.categoria) && (
         <button
           className="secundario"
           disabled={ocupado}
@@ -64,6 +71,7 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
         >
           Copiar mensagem
         </button>
+        )}
       </div>
       <div className="rolagem">
         <table className="tabela">
@@ -111,7 +119,7 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
   );
 }
 
-function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDisponivel: boolean; aoLigar: () => Promise<void> }) {
+function Revisar({ itens, iaDisponivel, aoLigar, embutido = false }: { itens: ItemRevisar[]; iaDisponivel: boolean; aoLigar: () => Promise<void>; embutido?: boolean }) {
   const materiais = useTabela('materiais');
   const opcoes = useMemo(
     () => materiais.lista.filter((m) => m.catalogo !== true).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR')),
@@ -144,9 +152,11 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
     setErro(null);
     setAviso(null);
     try {
-      const r = await api<{ sugestoes: { itemId: string; materialId: string }[] }>('POST', '/api/compras/sugestoes', {});
+      const r = await api<{ sugestoes: { itemId: string; materialId: string }[]; status: 'ok' | 'sem_ia' | 'falhou'; motivo?: string }>('POST', '/api/compras/sugestoes', {});
       setSugeridasAgora(Object.fromEntries(r.sugestoes.map((s) => [s.itemId, s.materialId])));
-      setAviso(r.sugestoes.length ? `${r.sugestoes.length} sugestão(ões) da IA. Confira cada uma antes de confirmar.` : 'A IA não encontrou ligações seguras. Escolha o material à mão.');
+      if (r.status === 'falhou') setErro(`A IA não respondeu agora (${r.motivo ?? 'erro'}). Escolha o material à mão ou tente de novo em instantes.`);
+      else if (r.status === 'sem_ia') setErro('A IA está desligada neste sistema. Escolha o material à mão.');
+      else setAviso(r.sugestoes.length ? `${r.sugestoes.length} sugestão(ões) da IA. Confira cada uma antes de confirmar.` : 'A IA respondeu, mas não achou nenhum material parecido o bastante. Escolha à mão.');
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
@@ -154,13 +164,14 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
     }
   }
 
+  const Titulo = embutido ? 'h3' : 'h2';
   return (
-    <div className="cartao sem-margem">
+    <div className={embutido ? 'revisar-do-projeto' : 'cartao sem-margem'}>
       <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
         <div>
-          <h2 style={{ margin: 0 }}>Revisar</h2>
+          <Titulo style={{ margin: 0 }}>Revisar</Titulo>
           <p className="fino" style={{ margin: 0 }}>
-            Estes itens ficaram fora das contas. Ligue cada um a um material do estoque para entrarem na lista.
+            {embutido ? 'Estes itens deste projeto ficaram fora das contas.' : 'Estes itens ficaram fora das contas.'} Ligue cada um a um material do estoque para entrarem na lista.
           </p>
         </div>
         {iaDisponivel && semSugestao.length > 0 && (
@@ -176,7 +187,7 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
           <thead>
             <tr>
               <th>Item</th>
-              <th>Projeto</th>
+              {!embutido && <th>Projeto</th>}
               <th>Motivo</th>
               <th>Ligar a</th>
               <th className="acoes-linha" />
@@ -189,7 +200,7 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
                   <strong>{i.nome || 'Item sem descrição'}</strong>
                   <span className="fino bloco">{i.quantidade == null ? 'sem quantidade' : qtd(i.quantidade, i.unidade)}</span>
                 </td>
-                <td>{i.projeto}</td>
+                {!embutido && <td>{i.projeto}</td>}
                 <td>{MOTIVOS[i.motivo]}</td>
                 <td>
                   <select aria-label="Material" value={escolhido(i)} onChange={(e) => setEscolhas({ ...escolhas, [i.itemId]: e.target.value })}>
@@ -216,6 +227,150 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
   );
 }
 
+
+/** Uma linha de fornecedor dentro da lista do projeto. */
+function CartaoDoProjeto({
+  projeto, revisar, veCustos, iaDisponivel, aoCopiar, aoLigar,
+}: {
+  projeto: ProjetoCompra;
+  revisar: ItemRevisar[];
+  veCustos: boolean;
+  iaDisponivel: boolean;
+  aoCopiar: (fornecedor: string | null, producaoId: string) => Promise<void>;
+  aoLigar: () => Promise<void>;
+}) {
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const fornecedoresAComprar = [...new Set(projeto.linhas.filter((l) => l.comprar > 0 && temFornecedorParaMensagem(l.fornecedor, l.grupo)).map((l) => l.fornecedor))];
+  let grupoAnterior: string | undefined;
+  return (
+    <div className="cartao sem-margem cartao-projeto">
+      <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
+        <div>
+          <h2 style={{ margin: 0 }}>{projeto.nome}</h2>
+          <span className="fino">{projeto.etapa}</span>
+        </div>
+        {veCustos && projeto.custoEstimado !== null && (
+          <span>
+            <span className="fino">A comprar: </span>
+            <strong>{reais(projeto.custoEstimado)}</strong>
+          </span>
+        )}
+      </div>
+      {projeto.linhas.length === 0 ? (
+        <p className="fino" style={{ padding: '0 16px 12px' }}>Nenhum item de material ligado ao estoque neste projeto ainda.</p>
+      ) : (
+        <div className="rolagem">
+          <table className="tabela">
+            <thead>
+              <tr>
+                <th>Material</th>
+                <th>Total necessário</th>
+                <th>Em estoque</th>
+                <th>A comprar</th>
+                {veCustos && <th className="col-custo">Custo estimado</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {projeto.linhas.map((l) => {
+                const chaveDoGrupo = l.fornecedor ?? `~${l.fornecedor === null && (l.grupo === 'mdf' || l.grupo === 'fita_de_borda') ? l.grupo : 'outros'}`;
+                const cabecalho = chaveDoGrupo !== grupoAnterior;
+                grupoAnterior = chaveDoGrupo;
+                return (
+                  <Fragment key={l.materialId}>
+                    {cabecalho && (
+                      <tr className="calculado">
+                        <td colSpan={veCustos ? 5 : 4}>
+                          <strong>{nomeDoGrupo(l.fornecedor, l.grupo)}</strong>
+                        </td>
+                      </tr>
+                    )}
+                    <tr>
+                      <td>
+                        <strong>{l.nome}</strong>
+                      </td>
+                      <td className="valor">
+                        {qtd(l.precisa, l.unidade)}
+                        {l.retirado > 0 && <span className="fino bloco">já retirado {qtd(l.retirado)}</span>}
+                      </td>
+                      <td className="valor">
+                        {qtd(l.saldo, l.unidade)}
+                        <span className="fino bloco">{qtd(l.doEstoque)} para este projeto</span>
+                      </td>
+                      <td className="valor">
+                        {l.comprar > 0 ? <strong>{qtd(l.comprar, l.unidade)}</strong> : <span className="selo">coberto pelo estoque</span>}
+                      </td>
+                      {veCustos && <td className="valor col-custo">{l.comprar > 0 ? reais(l.custoEstimado) : '—'}</td>}
+                    </tr>
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {fornecedoresAComprar.length > 0 && (
+        <div className="acoes" style={{ padding: '12px 16px', justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+          {fornecedoresAComprar.map((f) => (
+            <button
+              key={f ?? 'sem'}
+              className="secundario"
+              disabled={ocupado !== null}
+              onClick={async () => {
+                setOcupado(f ?? 'sem');
+                await aoCopiar(f, projeto.producaoId).finally(() => setOcupado(null));
+              }}
+            >
+              Copiar mensagem — {f ?? 'Sem fornecedor'}
+            </button>
+          ))}
+        </div>
+      )}
+      {revisar.length > 0 && <Revisar embutido itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
+    </div>
+  );
+}
+
+function Reposicao({ linhas, veCustos }: { linhas: LinhaReposicao[]; veCustos: boolean }) {
+  if (linhas.length === 0) return null;
+  return (
+    <div className="cartao sem-margem">
+      <div style={{ padding: '12px 16px' }}>
+        <h2 style={{ margin: 0 }}>Reposição do estoque</h2>
+        <p className="fino" style={{ margin: 0 }}>Materiais abaixo do estoque mínimo. Não é de nenhum projeto.</p>
+      </div>
+      <div className="rolagem">
+        <table className="tabela">
+          <thead>
+            <tr>
+              <th>Material</th>
+              <th>Em estoque</th>
+              <th>Mínimo</th>
+              <th>Repor</th>
+              {veCustos && <th className="col-custo">Custo estimado</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {linhas.map((l) => (
+              <tr key={l.materialId}>
+                <td>
+                  <strong>{l.nome}</strong>
+                  <span className="fino bloco">{nomeDoGrupo(l.fornecedor, l.grupo)}</span>
+                </td>
+                <td className="valor">{qtd(l.saldo, l.unidade)}</td>
+                <td className="valor">{qtd(l.estoqueMinimo)}</td>
+                <td className="valor">
+                  <strong>{qtd(l.reposicao, l.unidade)}</strong>
+                </td>
+                {veCustos && <td className="valor col-custo">{reais(l.custoEstimado)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export function Compras() {
   const usuario = useUsuario();
   const veCustos = usuario.perfil === 'administrador';
@@ -223,13 +378,14 @@ export function Compras() {
   const [mensagem, setMensagem] = useState<string | null>(null);
   const [textoParaCopiar, setTextoParaCopiar] = useState<string | null>(null);
   const [erroMensagem, setErroMensagem] = useState<string | null>(null);
+  const [aba, setAba] = useState<'projetos' | 'fornecedor'>('projetos');
 
-  async function copiar(fornecedor: string | null) {
+  async function copiar(fornecedor: string | null, producaoId?: string) {
     setMensagem(null);
     setTextoParaCopiar(null);
     setErroMensagem(null);
     try {
-      const r = await api<{ texto: string; porIA: boolean }>('POST', '/api/compras/mensagem', { fornecedor });
+      const r = await api<{ texto: string; porIA: boolean }>('POST', '/api/compras/mensagem', producaoId ? { fornecedor, producaoId } : { fornecedor });
       try {
         await navigator.clipboard.writeText(r.texto);
         setMensagem(`Mensagem copiada${r.porIA ? ' (escrita com IA: leia antes de enviar)' : ''}. É só colar no WhatsApp.`);
@@ -269,16 +425,48 @@ export function Compras() {
           <textarea readOnly rows={8} value={textoParaCopiar} onFocus={(e) => e.currentTarget.select()} />
         </label>
       )}
-      {lista.grupos.length === 0 && lista.revisar.length === 0 && (
-        <div className="cartao">
-          <p>Nada para comprar agora.</p>
-          <p className="fino">Os projetos em “Projeto executivo” e “Compra de materiais” têm o material que precisam em estoque.</p>
-        </div>
+      <div className="abas" role="tablist">
+        <button role="tab" aria-selected={aba === 'projetos'} className={aba === 'projetos' ? 'aba-ativa' : ''} onClick={() => setAba('projetos')}>
+          Por projeto
+        </button>
+        <button role="tab" aria-selected={aba === 'fornecedor'} className={aba === 'fornecedor' ? 'aba-ativa' : ''} onClick={() => setAba('fornecedor')}>
+          Resumo por fornecedor
+        </button>
+      </div>
+      {aba === 'projetos' ? (
+        <>
+          {lista.projetos.length === 0 && lista.reposicao.length === 0 && (
+            <div className="cartao">
+              <p>Nada para comprar agora.</p>
+              <p className="fino">Nenhum projeto está em “Projeto executivo” ou “Compra de materiais” com orçamento aprovado.</p>
+            </div>
+          )}
+          {lista.projetos.map((p) => (
+            <CartaoDoProjeto
+              key={p.producaoId}
+              projeto={p}
+              revisar={lista.revisar.filter((r) => r.producaoId === p.producaoId)}
+              veCustos={veCustos}
+              iaDisponivel={lista.iaDisponivel}
+              aoCopiar={copiar}
+              aoLigar={carregar}
+            />
+          ))}
+          <Reposicao linhas={lista.reposicao} veCustos={veCustos} />
+        </>
+      ) : (
+        <>
+          <p className="fino">Tudo o que falta comprar, de todos os projetos e da reposição, junto por fornecedor. Serve para fazer um pedido só a cada fornecedor.</p>
+          {lista.grupos.length === 0 && (
+            <div className="cartao">
+              <p>Nada para comprar agora.</p>
+            </div>
+          )}
+          {lista.grupos.map((g) => (
+            <GrupoDoFornecedor key={g.fornecedor ?? '—'} grupo={g} veCustos={veCustos} aoCopiar={copiar} />
+          ))}
+        </>
       )}
-      {lista.grupos.map((g) => (
-        <GrupoDoFornecedor key={g.fornecedor ?? '—'} grupo={g} veCustos={veCustos} aoCopiar={copiar} />
-      ))}
-      {lista.revisar.length > 0 && <Revisar itens={lista.revisar} iaDisponivel={lista.iaDisponivel} aoLigar={carregar} />}
     </section>
   );
 }

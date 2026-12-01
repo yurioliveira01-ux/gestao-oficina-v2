@@ -34,8 +34,8 @@ const R = String(Date.now()).slice(-6);
   const FORN = `Fornecedor ${R}`;
   const MDF = `MDF Teste ${R}`;
   const FITA = `Fita Teste ${R}`;
-  const mdf = (await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: MDF, tipo: 'MDF', unidade: 'chapa', fornecedor: FORN, custo_unitario: 100 } })).registro;
-  const fita = (await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: FITA, tipo: 'Fita', unidade: 'm', fornecedor: FORN, custo_unitario: 2.5 } })).registro;
+  const mdf = (await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: MDF, tipo: 'MDF', categoria: 'outros', unidade: 'chapa', fornecedor: FORN, custo_unitario: 100 } })).registro;
+  const fita = (await api(yuri, 'POST', '/api/t/materiais', { dados: { nome: FITA, tipo: 'Fita', categoria: 'outros', unidade: 'm', fornecedor: FORN, custo_unitario: 2.5 } })).registro;
   const o = (await api(yuri, 'POST', '/api/t/orcamentos', { dados: { nome_projeto: `Cozinha ${R}`, modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' } })).registro;
   await api(yuri, 'POST', '/api/t/producao', { dados: { orcamento_id: o.id, nome_projeto: `Cozinha ${R}`, etapa: 'Projeto executivo' } });
   const a = (await api(yuri, 'POST', '/api/t/orcamento_ambientes', { dados: { orcamento_id: o.id, nome: 'Cozinha', ordem: 0, aprovado: true } })).registro;
@@ -43,45 +43,57 @@ const R = String(Date.now()).slice(-6);
   await item({ nome: MDF, material_id: mdf.id });
   await item({ nome: `fita de borda branca ${R}`, unidade: 'm', quantidade: 30, material_sugerido_id: fita.id });
 
-  // 1. Administrador: o grupo do fornecedor, com custos.
+  // Estoque de hoje: 1 chapa de MDF (o projeto precisa de 4: faltam 3).
+  await api(yuri, 'POST', '/api/t/movimentacoes', { dados: { material_id: mdf.id, sentido: 'entrada', quantidade: 1, data: '2026-11-30' } });
+
+  // 1. Administrador: a lista do PROJETO, com total necessário, em estoque, a comprar e custo.
   await yuri.goto(B + '/#/compras');
   await yuri.getByRole('heading', { name: 'Lista de compras', level: 1 }).waitFor();
-  const cartao = yuri.locator('.cartao', { has: yuri.getByRole('heading', { name: FORN }) });
+  const cartao = yuri.locator('.cartao-projeto', { has: yuri.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
   await cartao.waitFor();
-  (await cartao.getByRole('columnheader', { name: 'Custo estimado' }).count()) === 1 ? ok('administrador vê a coluna de custo estimado') : falha('administrador sem coluna de custo');
-  (await cartao.getByText(MDF).count()) ? ok('o material ligado aparece no grupo do fornecedor') : falha('material não aparece');
-  (await cartao.locator('tr', { hasText: MDF }).innerText()).includes('R$') ? ok('custo do MDF em reais') : falha('linha do MDF sem R$');
+  for (const coluna of ['Total necessário', 'Em estoque', 'A comprar', 'Custo estimado'])
+    (await cartao.getByRole('columnheader', { name: coluna }).count()) === 1 ? ok(`coluna "${coluna}" no projeto`) : falha(`falta a coluna "${coluna}"`);
+  const linhaMdf = cartao.locator('table').first().locator('tr', { hasText: MDF });
+  const textoMdf = await linhaMdf.innerText();
+  /4 chapa/.test(textoMdf) && /1 chapa/.test(textoMdf) && /3 chapa/.test(textoMdf) && textoMdf.includes('R$')
+    ? ok('MDF: precisa 4, tem 1 em estoque, comprar 3, com custo') : falha('linha do MDF: ' + textoMdf.replace(/\s+/g, ' '));
+  (await cartao.getByText(FORN).count()) ? ok('materiais agrupados pelo fornecedor dentro do projeto') : falha('sem o fornecedor no projeto');
+  (await yuri.locator('.cartao-projeto').filter({ hasText: `Cozinha ${R}` }).count()) === 1 ? ok('o projeto aparece uma vez, com a lista só dele') : falha('projeto repetido');
   await foto(yuri, 'compras-01-admin');
 
-  // 2. Seção Revisar com a sugestão guardada já escolhida.
-  const revisar = yuri.locator('.cartao', { has: yuri.getByRole('heading', { name: 'Revisar' }) });
+  // 2. Seção Revisar dentro do projeto, com a sugestão guardada já escolhida.
+  const revisar = cartao.locator('.revisar-do-projeto');
   await revisar.waitFor();
-  const linha = revisar.locator('tr, li, .linha-revisar', { hasText: `fita de borda branca ${R}` }).first();
+  const linha = revisar.locator('tr', { hasText: `fita de borda branca ${R}` }).first();
   const escolhido = await linha.getByLabel('Material').inputValue();
   escolhido === fita.id ? ok('o seletor já vem com a sugestão guardada') : falha(`seletor veio com ${escolhido}`);
   (await linha.getByText('Sugestão da IA').count()) ? ok('a sugestão é rotulada como da IA') : falha('sem rótulo de sugestão');
-  (await yuri.getByRole('button', { name: 'Sugerir com IA' }).count()) === 0 ? ok('sem chave da IA o botão "Sugerir com IA" não aparece') : falha('botão da IA visível sem chave');
+
+  // Resumo geral por fornecedor numa aba à parte.
+  await yuri.getByRole('tab', { name: 'Resumo por fornecedor' }).click();
+  (await yuri.getByRole('heading', { name: FORN }).count()) ? ok('a aba "Resumo por fornecedor" junta tudo por fornecedor') : falha('resumo por fornecedor vazio');
+  await yuri.getByRole('tab', { name: 'Por projeto' }).click();
 
   // 3. Almoxarifado: mesma lista, sem valores; confirma a ligação.
   const matheus = await abrir('matheus@oficina.test');
   await matheus.goto(B + '/#/compras');
   await matheus.getByRole('heading', { name: 'Lista de compras', level: 1 }).waitFor();
-  const cartaoM = matheus.locator('.cartao', { has: matheus.getByRole('heading', { name: FORN }) });
+  const cartaoM = matheus.locator('.cartao-projeto', { has: matheus.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
   await cartaoM.waitFor();
   (await matheus.getByRole('columnheader', { name: 'Custo estimado' }).count()) === 0 ? ok('almoxarifado não vê a coluna de custo') : falha('almoxarifado vê coluna de custo');
   (await matheus.locator('main, .pagina').first().innerText()).includes('R$') ? falha('almoxarifado vê "R$" na tela') : ok('almoxarifado não vê nenhum valor em reais');
   await foto(matheus, 'compras-02-almoxarifado');
-  const revisarM = matheus.locator('.cartao', { has: matheus.getByRole('heading', { name: 'Revisar' }) });
+  const revisarM = cartaoM.locator('.revisar-do-projeto');
   const linhaM = revisarM.locator('tr, li, .linha-revisar', { hasText: `fita de borda branca ${R}` }).first();
   await linhaM.getByRole('button', { name: 'Confirmar ligação' }).click();
   await cartaoM.getByText(FITA).waitFor({ timeout: 8000 }).then(
-    () => ok('depois de confirmar, o item passa para o grupo do fornecedor'),
-    () => falha('item ligado não apareceu no grupo'),
+    () => ok('depois de confirmar, o item entra na lista do projeto'),
+    () => falha('item ligado não apareceu na lista do projeto'),
   );
-  (await matheus.getByText(`fita de borda branca ${R}`).count()) === 0 ? ok('o item sai da seção Revisar') : falha('item continua em Revisar');
+  (await revisarM.getByText(`fita de borda branca ${R}`).count()) === 0 ? ok('o item sai da seção Revisar') : falha('item continua em Revisar');
 
   // 4. Copiar mensagem.
-  await cartaoM.getByRole('button', { name: 'Copiar mensagem' }).click();
+  await cartaoM.getByRole('button', { name: `Copiar mensagem — ${FORN}` }).click();
   await matheus.getByText('Mensagem copiada').waitFor({ timeout: 8000 }).catch(() => {});
   const copiado = await matheus.evaluate(() => navigator.clipboard.readText());
   copiado.includes(MDF) && copiado.includes(FITA) && !copiado.includes('R$') ? ok('a mensagem copiada traz os materiais, sem valores') : falha('mensagem copiada: ' + copiado.slice(0, 120));
