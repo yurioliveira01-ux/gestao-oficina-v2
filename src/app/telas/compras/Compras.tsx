@@ -11,6 +11,12 @@ import { useUsuario } from '../../sessao';
 import { mensagemDeErro } from '../../componentes/Formulario';
 import { reais } from '../../formato';
 import { qtd } from '../estoque/dados';
+import { NOME_CATEGORIA_MATERIAL } from '../../../regras/categorias';
+
+/** Nome do grupo de compra: o fornecedor; MDF e fita de borda não têm fornecedor definido. */
+const nomeDoGrupo = (fornecedor: string | null, categoria?: string | null) =>
+  fornecedor ?? (categoria === 'mdf' || categoria === 'fita_de_borda' ? `${NOME_CATEGORIA_MATERIAL[categoria]} · sem fornecedor` : 'Sem fornecedor');
+const temFornecedorParaMensagem = (fornecedor: string | null, categoria?: string | null) => fornecedor !== null || !(categoria === 'mdf' || categoria === 'fita_de_borda');
 
 const MOTIVOS: Record<ItemRevisar['motivo'], string> = {
   sem_cadastro: 'Sem material do estoque ligado',
@@ -53,7 +59,8 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
   return (
     <div className="cartao sem-margem">
       <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
-        <h2 style={{ margin: 0 }}>{grupo.fornecedor ?? 'Sem fornecedor'}</h2>
+        <h2 style={{ margin: 0 }}>{nomeDoGrupo(grupo.fornecedor, grupo.categoria)}</h2>
+        {temFornecedorParaMensagem(grupo.fornecedor, grupo.categoria) && (
         <button
           className="secundario"
           disabled={ocupado}
@@ -64,6 +71,7 @@ function GrupoDoFornecedor({ grupo, veCustos, aoCopiar }: { grupo: RespostaCompr
         >
           Copiar mensagem
         </button>
+        )}
       </div>
       <div className="rolagem">
         <table className="tabela">
@@ -232,8 +240,8 @@ function CartaoDoProjeto({
   aoLigar: () => Promise<void>;
 }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const fornecedoresAComprar = [...new Set(projeto.linhas.filter((l) => l.comprar > 0).map((l) => l.fornecedor))];
-  let fornecedorAnterior: string | null | undefined;
+  const fornecedoresAComprar = [...new Set(projeto.linhas.filter((l) => l.comprar > 0 && temFornecedorParaMensagem(l.fornecedor, l.grupo)).map((l) => l.fornecedor))];
+  let grupoAnterior: string | undefined;
   return (
     <div className="cartao sem-margem cartao-projeto">
       <div className="acoes" style={{ justifyContent: 'space-between', padding: '12px 16px' }}>
@@ -264,14 +272,15 @@ function CartaoDoProjeto({
             </thead>
             <tbody>
               {projeto.linhas.map((l) => {
-                const cabecalho = l.fornecedor !== fornecedorAnterior;
-                fornecedorAnterior = l.fornecedor;
+                const chaveDoGrupo = l.fornecedor ?? `~${l.fornecedor === null && (l.grupo === 'mdf' || l.grupo === 'fita_de_borda') ? l.grupo : 'outros'}`;
+                const cabecalho = chaveDoGrupo !== grupoAnterior;
+                grupoAnterior = chaveDoGrupo;
                 return (
                   <Fragment key={l.materialId}>
                     {cabecalho && (
                       <tr className="calculado">
                         <td colSpan={veCustos ? 5 : 4}>
-                          <strong>{l.fornecedor ?? 'Sem fornecedor'}</strong>
+                          <strong>{nomeDoGrupo(l.fornecedor, l.grupo)}</strong>
                         </td>
                       </tr>
                     )}
@@ -345,7 +354,7 @@ function Reposicao({ linhas, veCustos }: { linhas: LinhaReposicao[]; veCustos: b
               <tr key={l.materialId}>
                 <td>
                   <strong>{l.nome}</strong>
-                  <span className="fino bloco">{l.fornecedor ?? 'Sem fornecedor'}</span>
+                  <span className="fino bloco">{nomeDoGrupo(l.fornecedor, l.grupo)}</span>
                 </td>
                 <td className="valor">{qtd(l.saldo, l.unidade)}</td>
                 <td className="valor">{qtd(l.estoqueMinimo)}</td>

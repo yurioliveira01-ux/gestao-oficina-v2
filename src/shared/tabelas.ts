@@ -283,6 +283,7 @@ export const TABELAS = {
     campos: {
       nome: t('Material', { obrigatorio: true }),
       tipo: t('Tipo de material'),
+      categoria: e('Categoria (compras)', O.CATEGORIAS_MATERIAL),
       fornecedor: t('Fornecedor'),
       descricao: t('Descrição'),
       unidade: t('Unidade', { obrigatorio: true }),

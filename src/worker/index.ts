@@ -142,12 +142,12 @@ app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'),
     // Mensagem de um projeto: só o que falta comprar dele, deste fornecedor (sem o nome do projeto no texto).
     const linhas = lista.projetos
       .find((p) => p.producaoId === dados.producaoId)
-      ?.linhas.filter((l) => l.comprar > 0 && l.fornecedor === dados.fornecedor)
+      ?.linhas.filter((l) => l.comprar > 0 && (l.fornecedor !== null || (l.grupo !== 'mdf' && l.grupo !== 'fita_de_borda')) && l.fornecedor === dados.fornecedor)
       .map((l) => ({ materialId: l.materialId, nome: l.nome, unidade: l.unidade, necessario: l.precisa, saldo: l.saldo, comprar: l.comprar, reposicao: 0, projetos: [], custoEstimado: null }));
     if (!linhas?.length) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor neste projeto agora.');
     return c.json(await redigirMensagem(c.env, dados.fornecedor, linhas));
   }
-  const grupo = lista.grupos.find((g) => g.fornecedor === dados.fornecedor);
+  const grupo = lista.grupos.find((g) => g.fornecedor === dados.fornecedor && !g.categoria);
   if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
   return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));
 });

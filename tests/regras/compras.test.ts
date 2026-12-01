@@ -1,6 +1,6 @@
 // Regras da lista de compras: contas por código, sem banco.
 import { describe, expect, it } from 'vitest';
-import { calcularCompras, candidatos, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
+import { calcularCompras, candidatos, fornecedorDeCompra, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
 
 const projeto = (id: string, ordem = '2026-12-01', nome = `Projeto ${id}`): ProjetoEntrada => ({ producaoId: id, orcamentoId: `o-${id}`, nome, etapa: 'Projeto executivo', ordem });
 const material = (id: string, extra: Partial<MaterialEntrada> = {}): MaterialEntrada => ({
@@ -257,5 +257,81 @@ describe('candidatos para a IA', () => {
 
   it('item sem nenhuma palavra em comum não leva material nenhum', () => {
     expect(candidatos([item('xyzzy qwerty')], lista)).toEqual([]);
+  });
+});
+
+describe('fornecedor pela regra da oficina', () => {
+  const f = (nome: string, tipo: string | null, fornecedor: string | null = null) => fornecedorDeCompra({ nome, tipo, fornecedor });
+
+  it('MDF e fita de borda: sem fornecedor, mesmo que o cadastro tenha um', () => {
+    expect(f('MDF Branco 18 mm', 'mdf', 'Gasômetro')).toEqual({ fornecedor: null, grupo: 'mdf' });
+    expect(f('MDF Branco 18 mm', 'MDF', 'Gasômetro')).toEqual({ fornecedor: null, grupo: 'mdf' });
+    expect(f('Fita de borda 22 mm branca', 'fita_de_borda', 'JKV')).toEqual({ fornecedor: null, grupo: 'fita_de_borda' });
+  });
+
+  it('ferragens: HD Ferragens, qualquer que seja o fornecedor cadastrado', () => {
+    expect(f('Dobradiça curva 35 mm', 'ferragens')).toEqual({ fornecedor: 'HD Ferragens', grupo: 'ferragens' });
+    expect(f('Corrediça telescópica 450', 'Ferragens', 'JKV Madeiras e Ferragens')).toEqual({ fornecedor: 'HD Ferragens', grupo: 'ferragens' });
+  });
+
+  it('puxadores: Italyline, pelo nome "puxador" ou pelo código IL, mesmo em tipo ferragens', () => {
+    expect(f('Puxador SIGNARE IL1850-128 Preto COD:26310', 'ferragens', 'Italy Line Ferragens LTDA')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
+    expect(f('Puxador Zigrinato-IL 1580-244 Grafite', 'ferragens')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
+    expect(f('Perfil Belvi-IL612-050 AE', 'ferragens')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' }); // sem a palavra, só o código IL
+    expect(f('Puxador cava inox', 'puxadores')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
+    expect(f('puxador ponto 128', null)).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
+  });
+
+  it('ferramenta para puxador não é puxador; palavras que só contêm "il" não viram código IL', () => {
+    expect(f('Fresa Para Puxador Cavo 45 Graus', 'insumos', 'Mercado Livre').grupo).not.toBe('puxadores');
+    expect(f('Fresa Para Puxador Cavo 45 Graus', 'insumos', 'Mercado Livre').fornecedor).toBe('Mercado Livre');
+    expect(f('Dobradiça Pil 1234', 'ferragens').grupo).toBe('ferragens');
+  });
+
+  it('LED e acessórios de LED: sempre Mercado Livre (vence ferragens e puxador)', () => {
+    expect(f('Fita de LED 12v 5m', 'insumos', 'Casa do Marceneiro')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'led' });
+    expect(f('Fonte de Led Chaveada 12v 20A', 'insumos')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'led' });
+    expect(f('Perfil de alumínio para LED', 'ferragens')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'led' });
+    expect(f('Puxador perfil LED IL330', 'ferragens').fornecedor).toBe('Mercado Livre');
+  });
+
+  it('a categoria escolhida no cadastro vale sobre o palpite do tipo e do nome', () => {
+    const g = (categoria: string, extra: object = {}) => fornecedorDeCompra({ nome: 'Item qualquer', tipo: 'insumos', fornecedor: 'JKV', categoria, ...extra } as never);
+    expect(g('mdf')).toEqual({ fornecedor: null, grupo: 'mdf' });
+    expect(g('fita_de_borda')).toEqual({ fornecedor: null, grupo: 'fita_de_borda' });
+    expect(g('ferragens')).toEqual({ fornecedor: 'HD Ferragens', grupo: 'ferragens' });
+    expect(g('puxadores')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
+    expect(g('led')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'led' });
+    expect(g('outros')).toEqual({ fornecedor: 'JKV', grupo: 'outros' });
+    // sem categoria no cadastro, vale o palpite
+    expect(fornecedorDeCompra({ nome: 'Fita de LED', tipo: 'insumos', categoria: null } as never).grupo).toBe('led');
+  });
+
+  it('o resto mantém o fornecedor do cadastro, e continua sem fornecedor se não houver', () => {
+    expect(f('Cola PVA', 'cola_adesivo', 'Casa do Marceneiro')).toEqual({ fornecedor: 'Casa do Marceneiro', grupo: 'outros' });
+    expect(f('Parafuso 4x40', 'insumos')).toEqual({ fornecedor: null, grupo: 'outros' });
+    expect(f('Cola', null, '  Rimad ').fornecedor).toBe('Rimad');
+  });
+
+  it('na lista, cada linha segue a regra e os grupos saem separados (MDF sem fornecedor à parte)', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [
+        material('mdf', { nome: 'MDF Branco 18 mm', tipo: 'mdf', fornecedor: 'Gasômetro' }),
+        material('dob', { nome: 'Dobradiça curva', tipo: 'ferragens', fornecedor: 'JKV', unidade: 'un' }),
+        material('pux', { nome: 'Puxador IL808-030', tipo: 'ferragens', fornecedor: null, unidade: 'un' }),
+        material('led', { nome: 'Fita de LED', tipo: 'insumos', fornecedor: null, unidade: 'm' }),
+        material('col', { nome: 'Cola', tipo: 'cola_adesivo', fornecedor: null, unidade: 'kg' }),
+      ],
+      itens: [item('i1', 'p1', 'mdf', 4), item('i2', 'p1', 'dob', 10, { unidade: 'un' }), item('i3', 'p1', 'pux', 6, { unidade: 'un' }), item('i4', 'p1', 'led', 5, { unidade: 'm' }), item('i5', 'p1', 'col', 1, { unidade: 'kg' })],
+    }));
+    expect(l.projetos[0].linhas.map((x) => [x.nome, x.fornecedor, x.grupo])).toEqual([
+      ['Dobradiça curva', 'HD Ferragens', 'ferragens'],
+      ['Puxador IL808-030', 'Italyline', 'puxadores'],
+      ['Fita de LED', 'Mercado Livre', 'led'],
+      ['Cola', null, 'outros'],
+      ['MDF Branco 18 mm', null, 'mdf'],
+    ]);
+    expect(l.grupos.map((g) => [g.fornecedor, g.categoria ?? null])).toEqual([['HD Ferragens', null], ['Italyline', null], ['Mercado Livre', null], [null, null], [null, 'mdf']]);
   });
 });

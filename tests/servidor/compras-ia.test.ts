@@ -41,8 +41,8 @@ async function criar(tabela: string, dados: Record<string, unknown>, email = YUR
 }
 
 async function cenario() {
-  const mdf = await criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 123.45 });
-  const fita = await criar('materiais', { nome: 'Fita de borda branca', tipo: 'Fita', unidade: 'm', fornecedor: 'Gasômetro', custo_unitario: 2.5 });
+  const mdf = await criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', categoria: 'outros', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 123.45 });
+  const fita = await criar('materiais', { nome: 'Fita de borda branca', tipo: 'Fita', categoria: 'outros', unidade: 'm', fornecedor: 'Gasômetro', custo_unitario: 2.5 });
   const catalogo = await criar('materiais', { nome: 'MDF de catálogo', unidade: 'chapa', catalogo: true });
   const marta = await criar('clientes', { nome: 'Marta Albuquerque', etapa: 'Fechado' });
   const o = await criar('orcamentos', { cliente_id: marta.id, nome_projeto: 'Cozinha da Marta', modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' }, TAINA);
