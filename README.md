@@ -15,6 +15,7 @@ Especificação completa: documento "Gestão da Oficina v2 — Especificação d
 | 4. Produção e agenda | Cartões por etapa, ficha do projeto, agenda das equipes, despesas extras | publicada |
 | 5. Estoque | Saldo, estoque baixo, catálogo de MDF, CSV do MarcenPro, entrada e saída rápida, "aguardando custo" | publicada |
 | 6. Financeiro, pós-venda e painel | Fluxo de caixa, CSV, lucro real por projeto, simulador, relatórios de equipe, NPS, painel por perfil | publicada |
+| Agente de compras | Tela "Lista de compras" (calculada na hora, por fornecedor), conferência do almoxarifado sem valores, mensagem ao fornecedor; aprovar a venda cria o projeto em "Projeto executivo". IA opcional (ver abaixo) | pronta na branch `feat/lista-de-compras` (ainda não publicada) |
 | 7. Migração e virada | Tela "Importar do v84": conferência antes e depois, reimportação sem duplicar | publicada (falta a virada) |
 
 ### Virada (importar o v84)
@@ -116,6 +117,14 @@ https://gestao-oficina.oficina-moveis.workers.dev, protegida pelo Cloudflare Acc
 6. Preencher `ACCESS_EQUIPE`, `ACCESS_AUD`, `CF_CONTA_ID` e `ACCESS_GRUPO_ID` em `wrangler.jsonc`,
    guardar o token que atualiza o grupo com `npx wrangler secret put CF_API_TOKEN`
    (permissão "Access: Organizations, Identity Providers, and Groups — Edit") e publicar de novo.
+
+### IA da lista de compras (opcional)
+
+A IA só sugere o material de itens digitados à mão e redige a mensagem ao fornecedor; as contas são feitas por código.
+Ela nunca recebe nomes de clientes, de projetos nem valores, e nunca grava nada sozinha. Para ligar:
+`npx wrangler secret put ANTHROPIC_API_KEY` (a chave nunca vai para o repositório). Sem a chave, tudo funciona,
+só sem as sugestões, e a mensagem sai num modelo fixo. Aprovar a venda cria o projeto só para aprovações feitas
+depois da publicação; os orçamentos já aprovados não são tocados.
 
 Sem o token, o sistema funciona igual: o servidor continua barrando quem não está na tabela de
 usuários; só o grupo do Access deixa de ser atualizado sozinho.

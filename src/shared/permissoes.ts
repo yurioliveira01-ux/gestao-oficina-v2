@@ -157,6 +157,7 @@ export const TELAS = [
   { id: 'agenda', nome: 'Agenda de equipes', etapa: 4, perfis: ['administrador', 'vendas'] },
   { id: 'estoque', nome: 'Estoque', etapa: 5, perfis: ['administrador', 'vendas', 'almoxarifado'] },
   { id: 'entrada-saida', nome: 'Entrada e saída rápida', etapa: 5, perfis: ['administrador', 'almoxarifado'] },
+  { id: 'compras', nome: 'Lista de compras', etapa: 5, perfis: ['administrador', 'almoxarifado'] },
   { id: 'aguardando-custo', nome: 'Aguardando custo', etapa: 5, perfis: ['administrador'] },
   { id: 'relatorios-equipe', nome: 'Relatórios de equipe', etapa: 6, perfis: ['administrador'] },
   { id: 'financeiro', nome: 'Financeiro', etapa: 6, perfis: ['administrador'] },
