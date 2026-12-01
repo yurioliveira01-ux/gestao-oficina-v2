@@ -6,6 +6,7 @@
 //   npx esbuild scripts/classificar-estoque.ts --bundle --platform=node --format=esm --outfile=dist/classificar-estoque.mjs
 //   node dist/classificar-estoque.mjs              (só confere: mostra a distribuição, não grava nada)
 //   node dist/classificar-estoque.mjs --aplicar    (grava a categoria onde está vazia, conferindo preço antes e depois)
+//   node dist/classificar-estoque.mjs --impressao  (só mostra a impressão digital de tudo o que não pode mudar)
 // Só imprime contagens e nomes de materiais; nada de clientes.
 
 import { execFileSync } from 'node:child_process';
@@ -17,6 +18,7 @@ import { categoriaDoMaterial, CATEGORIAS_MATERIAL, NOME_CATEGORIA_MATERIAL, type
 
 const CONFIG = 'dist/publicar/wrangler.json';
 const aplicar = process.argv.includes('--aplicar');
+const soImpressao = process.argv.includes('--impressao');
 
 function d1(args: string[]): unknown[] {
   const saida = execFileSync('npx', ['wrangler', 'd1', 'execute', 'oficina', '--remote', '--config', CONFIG, '--json', ...args], {
@@ -26,6 +28,14 @@ function d1(args: string[]): unknown[] {
   });
   return JSON.parse(saida) as unknown[];
 }
+/** Executa um arquivo SQL (a resposta do wrangler traz progresso em texto, não JSON). */
+function d1Arquivo(arquivo: string) {
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'oficina', '--remote', '--config', CONFIG, '--file', arquivo], {
+    encoding: 'utf8',
+    maxBuffer: 256 * 1024 * 1024,
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false' },
+  });
+}
 const consulta = <T>(sql: string): T[] => ((d1(['--command', sql])[0] as { results: T[] }).results ?? []) as T[];
 const impressao = (linhas: unknown[]) => createHash('sha256').update(JSON.stringify(linhas)).digest('hex').slice(0, 16);
 
@@ -34,6 +44,13 @@ function impressaoDosPrecos() {
   const materiais = consulta('SELECT id, versao, nome, tipo, fornecedor, descricao, unidade, custo_unitario, estoque_minimo, catalogo, espessura_mm, link, alterado_em, excluido_em FROM materiais ORDER BY id');
   const itens = consulta('SELECT id, versao, material_id, tipo, quantidade, custo_unitario, perda, grupo_custo FROM orcamento_itens ORDER BY id');
   return { materiais: impressao(materiais), itens: impressao(itens), n: materiais.length, nItens: itens.length };
+}
+
+if (soImpressao) {
+  // Só mostra a impressão digital de tudo o que não pode mudar (para comparar com a de antes de uma gravação).
+  const i = impressaoDosPrecos();
+  console.log(`Impressão: materiais ${i.materiais} (${i.n}) · itens de orçamento ${i.itens} (${i.nItens})`);
+  process.exit(0);
 }
 
 const temColuna = consulta<{ n: number }>("SELECT COUNT(*) AS n FROM pragma_table_info('materiais') WHERE name = 'categoria'")[0].n === 1;
@@ -80,7 +97,7 @@ for (const [c, ids] of paraGravar)
     comandos.push(`UPDATE materiais SET categoria = '${c}' WHERE categoria IS NULL AND id IN (${ids.slice(i, i + 100).map((id) => `'${id.replace(/'/g, "''")}'`).join(',')});`);
 const arquivo = join(mkdtempSync(join(tmpdir(), 'classificar-')), 'categorias.sql');
 writeFileSync(arquivo, comandos.join('\n'));
-d1(['--file', arquivo]);
+d1Arquivo(arquivo);
 
 const depois = impressaoDosPrecos();
 console.log(`Impressão depois: materiais ${depois.materiais} (${depois.n}) · itens de orçamento ${depois.itens} (${depois.nItens})`);
