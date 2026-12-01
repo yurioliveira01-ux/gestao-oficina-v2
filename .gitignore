@@ -13,3 +13,4 @@ backup*.json
 .dev.vars.*
 !.dev.vars.exemplo
 playwright-report/
+undefined/
