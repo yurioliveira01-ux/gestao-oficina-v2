@@ -173,3 +173,53 @@ export function mensagemFixa(fornecedor: string | null, linhas: LinhaCompra[]): 
     'Obrigado!',
   ].join('\n');
 }
+
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+/** Palavras de um nome, sem acento nem maiúscula e com o plural simples cortado ("dobradiças" = "dobradica"). */
+const palavras = (t: string) =>
+  new Set(
+    semAcento(t)
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean)
+      .map((p) => (p.length > 3 && p.endsWith('s') ? p.slice(0, -1) : p)),
+  );
+
+/**
+ * Os materiais que vale mostrar à IA: para cada item, os `porItem` mais parecidos pelo nome (palavras em
+ * comum, com um pequeno bônus para a mesma unidade), até `maximo` no total. Mandar o estoque inteiro deixa
+ * o pedido enorme, lento e menos preciso. Item sem nenhuma palavra em comum não leva material nenhum.
+ */
+export function candidatos<M extends { id: string; nome: string; unidade: string }>(
+  itens: { nome: string; unidade: string }[],
+  materiais: M[],
+  porItem = 25,
+  maximo = 120,
+): M[] {
+  // A unidade conta como palavra do material: quem digita "chapa branca 18" não escreve "chapa" no nome do MDF.
+  const dosMateriais = materiais.map((m) => ({ m, palavras: palavras(`${m.nome} ${m.unidade}`), unidade: semAcento(m.unidade).trim() }));
+  const escolhidos = new Map<string, M>();
+  for (const item of itens) {
+    const doItem = palavras(item.nome);
+    const unidade = semAcento(item.unidade).trim();
+    const pontuados = dosMateriais
+      .map(({ m, palavras: pm, unidade: um }) => {
+        let comuns = 0;
+        let comunsDeTexto = 0;
+        for (const p of doItem)
+          if (pm.has(p)) {
+            comuns++;
+            if (!/^\d+$/.test(p)) comunsDeTexto++;
+          }
+        // Só número em comum ("18") não basta: tem de haver pelo menos uma palavra em comum.
+        return { m, ponto: comunsDeTexto === 0 ? 0 : comuns + (unidade && unidade === um ? 0.5 : 0) };
+      })
+      .filter((x) => x.ponto > 0)
+      .sort((a, b) => b.ponto - a.ponto || a.m.nome.localeCompare(b.m.nome, 'pt-BR'))
+      .slice(0, porItem);
+    for (const { m } of pontuados) {
+      if (escolhidos.size >= maximo) return [...escolhidos.values()];
+      escolhidos.set(m.id, m);
+    }
+  }
+  return [...escolhidos.values()];
+}

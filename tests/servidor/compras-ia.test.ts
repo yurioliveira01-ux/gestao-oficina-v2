@@ -225,3 +225,47 @@ describe('Workers AI (sem chave externa)', () => {
     expect(chamadas).toHaveLength(1);
   });
 });
+
+describe('só os materiais parecidos vão à IA, e a falha aparece', () => {
+  it('com centenas de materiais no estoque, o pedido leva só os candidatos', async () => {
+    const c = await cenario();
+    const linhas = Array.from({ length: 300 }, (_, i) => `('mx-${i}', 1, '2026-01-01T00:00:00.000Z', 's', '2026-01-01T00:00:00.000Z', 's', 'Parafuso ${i} cabeça chata', 'un', 0)`);
+    for (let i = 0; i < linhas.length; i += 100)
+      await env.DB.prepare(`INSERT INTO materiais (id, versao, criado_em, criado_por, alterado_em, alterado_por, nome, unidade, catalogo) VALUES ${linhas.slice(i, i + 100).join(',')}`).run();
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }])));
+    const s = await sugerir();
+    expect(s.corpo.sugestoes).toEqual([{ itemId: c.i1.id, materialId: c.mdf.id }]);
+    const enviado = JSON.parse(JSON.parse(String(chamadas[0].init.body)).messages[0].content);
+    expect(enviado.materiais.length).toBeLessThan(40);
+    expect(enviado.materiais.map((m: any) => m.id)).toContain(c.mdf.id);
+  });
+
+  it('a resposta diz se deu certo, se a IA está desligada ou se ela falhou (e por quê)', async () => {
+    const c = await cenario();
+    interceptar(() => texto('[]'));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'sem_ia' });
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }])));
+    expect((await sugerir()).corpo.status).toBe('ok');
+    interceptar(() => texto('[]'));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'ok' }); // não achou ligação segura: não é falha
+    interceptar(() => new Response('{"error":{"type":"authentication_error"}}', { status: 401 }));
+    expect((await sugerir()).corpo).toMatchObject({ sugestoes: [], status: 'falhou', motivo: 'http_401' });
+    interceptar(() => Promise.reject(new Error('rede')));
+    expect((await sugerir()).corpo).toMatchObject({ status: 'falhou', motivo: 'rede' });
+    interceptar(() => texto('isto não é JSON'));
+    expect((await sugerir()).corpo).toMatchObject({ status: 'falhou', motivo: 'formato' });
+  });
+
+  it('se a chave da Anthropic falha, tenta o Workers AI da conta', async () => {
+    const c = await cenario();
+    comChave();
+    interceptar(() => new Response('sem crédito', { status: 402 }));
+    const ai = comWorkersAI(() => ({ response: JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }]) }));
+    const s = await sugerir();
+    expect(s.corpo).toMatchObject({ status: 'ok', sugestoes: [{ itemId: c.i1.id, materialId: c.mdf.id }] });
+    expect(ai).toHaveLength(1);
+    expect(chamadas).toHaveLength(1);
+  });
+});
