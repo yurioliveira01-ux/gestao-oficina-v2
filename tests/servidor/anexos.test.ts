@@ -59,7 +59,8 @@ describe('anexos', () => {
     await chamar(TAINA, 'POST', `/api/t/anexos/${r.id}/excluir`, { versao: 1 });
     expect(await env.ARQUIVOS.head(chave)).not.toBeNull(); // na lixeira o arquivo continua
     await chamar(YURI, 'POST', `/api/t/anexos/${r.id}/apagar`, { versao: 2 });
-    await new Promise((ok) => setTimeout(ok, 50));
+    // A remoção do arquivo roda depois da resposta: espera até ela acontecer (no máximo ~2 s).
+    for (let i = 0; i < 100 && (await env.ARQUIVOS.head(chave)) !== null; i++) await new Promise((ok) => setTimeout(ok, 20));
     expect(await env.ARQUIVOS.head(chave)).toBeNull();
   });
 });

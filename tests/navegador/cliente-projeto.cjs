@@ -14,7 +14,7 @@ const R = String(Date.now()).slice(-5);
     const ctx = await browser.newContext(opts);
     await ctx.addCookies([{ name: 'dev_email', value: email, url: B }]);
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => console.log('ERRO NA PÁGINA', email, e.message));
+    page.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', email, e.message); process.exitCode = 1; });
     return page;
   }
   const api = (p, metodo, caminho, corpo) =>

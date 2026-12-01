@@ -8,6 +8,7 @@ import { dados, useConexao, useTabela } from '../dados';
 import { mensagemDeErro } from '../componentes/Formulario';
 import { GraficoTabela, Proporcao } from '../componentes/Grafico';
 import { data as dataBr, lerNumero, reais } from '../formato';
+import { diaEmSaoPaulo } from '../../regras/painel';
 import { hojeEmSaoPaulo } from '../../regras';
 import { cents, itemTotal } from '../../regras/nucleo/precificacao';
 import { inMonth, teamPerformance } from '../../regras/nucleo/relatorios';
@@ -89,7 +90,7 @@ export function RelatoriosEquipe() {
   });
   // Horas extras: despesas extras do tipo hora extra com data no mês, pela equipe do lançamento (ou do projeto).
   const equipeDoProjeto = (producaoId: unknown) => porProducao.get(String(producaoId))?.projeto.equipe?.nome as string | undefined;
-  const horasExtras = extras.lista.filter((x) => x.tipo === 'hora-extra' && inMonth(x.data ?? x.criado_em.slice(0, 10), mes));
+  const horasExtras = extras.lista.filter((x) => x.tipo === 'hora-extra' && inMonth(x.data ?? diaEmSaoPaulo(x.criado_em), mes));
   const custoMensal = equipes.map((e) => {
     const nome = String(e.nome);
     const registros = horasExtras.filter((x) => (nomeEquipe(x.equipe_id) ?? equipeDoProjeto(x.producao_id)) === nome);

@@ -1,6 +1,6 @@
 // Edição de registros: campos, botão Salvar com "Salvo", e a tela de conflito.
 
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { SessaoContexto } from '../sessao';
 import { TABELAS, type Campo, type NomeTabela, type Registro } from '../../shared/tabelas';
 import type { RespostaConflito } from '../../shared/api';
@@ -239,6 +239,17 @@ export function useTravaDeEnvio() {
   return { enviando, proteger };
 }
 
+/** Excluir com o erro visível (antes, uma falha no 4G ao tocar no "×" não dizia nada). */
+export function useExcluir() {
+  const [erro, setErro] = useState<string | null>(null);
+  const excluir = (tabela: NomeTabela, registro: Registro, pergunta?: string) => {
+    if (pergunta && !confirm(pergunta)) return;
+    setErro(null);
+    dados.excluir(tabela, registro).catch((e) => setErro(mensagemDeErro(e)));
+  };
+  return { erro, excluir };
+}
+
 /** Campo de formulário montado a partir da definição da tabela. */
 export function CampoEditavel({
   tabela,
@@ -261,12 +272,14 @@ export function CampoEditavel({
 }) {
   const campo: Campo | undefined = (TABELAS[tabela].campos as Record<string, Campo>)[nome];
   if (!campo) return null;
+  // O id fica estável (roteiros e atalhos), mas o rótulo aponta para o campo de dentro (sem htmlFor):
+  // com dois formulários da mesma tabela na tela, tocar no rótulo foca o campo certo.
   const id = `${tabela}-${nome}`;
   const texto = rotulo ?? campo.rotulo;
   let controle: ReactNode;
   if (campo.tipo === 'booleano') {
     return (
-      <label className="campo campo-marcar" htmlFor={id}>
+      <label className="campo campo-marcar">
         <input id={id} type="checkbox" checked={Boolean(valor)} disabled={desativado} onChange={(e) => aoMudar(e.target.checked)} />
         <span>{texto}</span>
       </label>
@@ -274,7 +287,7 @@ export function CampoEditavel({
   }
   if (campo.ref) {
     return (
-      <label className="campo" htmlFor={id}>
+      <label className="campo">
         <span className="campo-rotulo">
           {texto}
           {campo.obrigatorio && <span className="obrigatorio"> *</span>}
@@ -314,7 +327,7 @@ export function CampoEditavel({
     );
   }
   return (
-    <label className="campo" htmlFor={id}>
+    <label className="campo">
       <span className="campo-rotulo">
         {texto}
         {campo.obrigatorio && <span className="obrigatorio"> *</span>}
@@ -419,6 +432,7 @@ export function TelaConflito({
   aoResolver: (valores: Record<string, unknown> | null) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const unico = useId().replace(/[^a-zA-Z0-9]/g, '');
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
@@ -439,8 +453,8 @@ export function TelaConflito({
     });
 
   return (
-    <dialog ref={ref} className="conflito" onCancel={(e) => e.preventDefault()} aria-labelledby="titulo-conflito">
-      <h2 id="titulo-conflito">{naLixeira ? 'Este registro foi para a lixeira' : 'Outra pessoa alterou este registro'}</h2>
+    <dialog ref={ref} className="conflito" onCancel={(e) => e.preventDefault()} aria-labelledby={`titulo-conflito-${unico}`}>
+      <h2 id={`titulo-conflito-${unico}`}>{naLixeira ? 'Este registro foi para a lixeira' : 'Outra pessoa alterou este registro'}</h2>
       <p>{conflito.mensagem}</p>
       {!naLixeira && (
         <>
@@ -461,13 +475,13 @@ export function TelaConflito({
                       <th scope="row">{rotulo(c)}</th>
                       <td>
                         <label>
-                          <input type="radio" name={`c-${c}`} checked={escolha[c] === 'minha'} onChange={() => setEscolha({ ...escolha, [c]: 'minha' })} />{' '}
+                          <input type="radio" name={`c-${unico}-${c}`} checked={escolha[c] === 'minha'} onChange={() => setEscolha({ ...escolha, [c]: 'minha' })} />{' '}
                           {valorLegivel(meus[c])}
                         </label>
                       </td>
                       <td>
                         <label>
-                          <input type="radio" name={`c-${c}`} checked={escolha[c] === 'colega'} onChange={() => setEscolha({ ...escolha, [c]: 'colega' })} />{' '}
+                          <input type="radio" name={`c-${unico}-${c}`} checked={escolha[c] === 'colega'} onChange={() => setEscolha({ ...escolha, [c]: 'colega' })} />{' '}
                           {valorLegivel(a.valor)}
                         </label>
                         <span className="quem">

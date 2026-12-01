@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Registro } from '../../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao, useTravaDeEnvio } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao, useTravaDeEnvio, useExcluir } from '../../componentes/Formulario';
 import { combina } from '../../componentes/Registro';
 import { reais } from '../../formato';
 import { itemTotal, normalizeName } from '../../../regras/nucleo/precificacao';
@@ -15,6 +15,7 @@ const UNIDADE_PADRAO: Record<string, string> = { Materiais: 'unidade', 'Mão de 
 
 /** Uma linha de item, editável na própria tabela; salva ao sair de cada campo. */
 function LinhaItem({ item, colunas, estoque }: { item: Registro; colunas: ('grupo' | 'perda')[]; estoque?: Registro }) {
+  const remover = useExcluir();
   const e = useEdicao('orcamento_itens', item);
   const pode = usePode('orcamento_itens');
   const conexao = useConexao();
@@ -56,11 +57,12 @@ function LinhaItem({ item, colunas, estoque }: { item: Registro; colunas: ('grup
       </td>
       <td>
         {pode.gravar && (
-          <button className="link perigo-texto" aria-label="Remover item" onClick={() => void dados.excluir('orcamento_itens', item).catch(() => {})}>
+          <button className="link perigo-texto" aria-label="Remover item" onClick={() => remover.excluir('orcamento_itens', item)}>
             ×
           </button>
         )}
         {e.erro && <span className="erro">{e.erro}</span>}
+        {remover.erro && <span className="erro">{remover.erro}</span>}
         {e.conflito && (
           <TelaConflito tabela="orcamento_itens" conflito={e.conflito} meus={Object.fromEntries(e.alterados.map((c) => [c, e.valor(c)]))} aoResolver={(r) => void e.resolver(r)} />
         )}

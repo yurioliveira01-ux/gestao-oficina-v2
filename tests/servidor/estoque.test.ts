@@ -174,7 +174,9 @@ describe('regras das entradas e saídas', () => {
     await material({ nome: 'MDF Branco 18 mm', tipo: 'MDF', unidade: 'chapa', catalogo: true });
     expect((await entrada(TAINA, m, 1)).status).toBe(403);
     const vendas = await chamar(TAINA, 'GET', '/api/t/materiais');
-    expect(vendas.corpo.registros).toHaveLength(2);
+    const semeados = (await env.DB.prepare("SELECT COUNT(*) AS n FROM materiais WHERE id LIKE 'catalogo-mdf-%'").first<{ n: number }>())!.n;
+    expect(semeados).toBeGreaterThan(0); // o catálogo de MDF vem na migração, como em produção
+    expect(vendas.corpo.registros).toHaveLength(2 + semeados);
     const almox = await chamar(MATHEUS, 'GET', '/api/t/materiais');
     expect(almox.corpo.registros).toHaveLength(1);
     expect(almox.corpo.registros[0]).not.toHaveProperty('custo_unitario');
@@ -258,7 +260,7 @@ describe('importação do CSV do MarcenPro', () => {
     const r = await chamar(YURI, 'POST', '/api/estoque/importar-marcenpro', { linhas: [linha('X'), linha('', 1)], inicio: 100 });
     expect(r.status).toBe(422);
     expect(r.corpo.mensagem).toBe('Revise os dados do registro 102 no CSV.');
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM materiais').first<{ n: number }>())!.n).toBe(0);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM materiais WHERE id NOT LIKE 'catalogo-mdf-%'").first<{ n: number }>())!.n).toBe(0);
   });
 
   it('lote grande: 300 linhas numa chamada', async () => {

@@ -126,3 +126,20 @@ describe('apagar de vez (LGPD)', () => {
     expect(tudo).not.toContain('123.456.789-00');
   });
 });
+
+describe('listas e backup em pedaços pelo tamanho', () => {
+  it('linhas grandes não estouram o limite por valor do banco: lista e backup trazem tudo', async () => {
+    const grande = 'x'.repeat(19_000);
+    const ids: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      const r = await chamar(YURI, 'POST', '/api/t/clientes', { dados: { nome: `Grande ${i}`, etapa: 'Novo contato', observacoes: grande } });
+      ids.push(r.corpo.registro.id);
+    }
+    const lista = (await chamar(YURI, 'GET', '/api/t/clientes')).corpo.registros;
+    expect(ids.every((id) => lista.some((c: any) => c.id === id))).toBe(true);
+    const backup = await bruto('/api/backup');
+    expect(backup.status).toBe(200);
+    const dados = JSON.parse(await backup.text());
+    expect(dados.tabelas.clientes.filter((c: any) => c.nome.startsWith('Grande ')).length).toBe(60);
+  });
+});

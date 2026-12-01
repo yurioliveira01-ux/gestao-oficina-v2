@@ -3,7 +3,7 @@ import type { Registro } from '../../../shared/tabelas';
 import { FORMAS_PAGAMENTO, NOME_FORMA_PAGAMENTO } from '../../../shared/opcoes';
 import { dados, useConexao, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
+import { CampoAuto, CampoNumero, TelaConflito, mensagemDeErro, useEdicao, useExcluir } from '../../componentes/Formulario';
 import { pct, reais } from '../../formato';
 import { taxaDoPlano } from '../../../regras';
 import { textoParcelas } from '../../../regras/orcamento';
@@ -22,6 +22,7 @@ const MODELOS: Record<string, { nome: string; partes: { forma: string; tipo_valo
 };
 
 function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
+  const remover = useExcluir();
   const e = useEdicao('orcamento_pagamentos', parte);
   const pode = usePode('orcamento_pagamentos');
   const conexao = useConexao();
@@ -88,11 +89,12 @@ function LinhaParte({ parte, taxas }: { parte: Registro; taxas: Taxas }) {
       </td>
       <td>
         {pode.gravar && (
-          <button className="link perigo-texto" aria-label="Remover parte" onClick={() => void dados.excluir('orcamento_pagamentos', parte).catch(() => {})}>
+          <button className="link perigo-texto" aria-label="Remover parte" onClick={() => remover.excluir('orcamento_pagamentos', parte)}>
             ×
           </button>
         )}
         {e.erro && <span className="erro">{e.erro}</span>}
+        {remover.erro && <span className="erro">{remover.erro}</span>}
         {e.conflito && (
           <TelaConflito tabela="orcamento_pagamentos" conflito={e.conflito} meus={Object.fromEntries(e.alterados.map((c) => [c, e.valor(c)]))} aoResolver={(r) => void e.resolver(r)} />
         )}

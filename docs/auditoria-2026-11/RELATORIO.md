@@ -148,6 +148,12 @@ D3 corrigir a reimportação · D4 o mais novo dos números repetidos recebe o p
 | fix-16 publicação segura + como desfazer | feito | grupos E/F |
 | fix-17 Santander sem NaN | feito | grupo D |
 | fix-25 apagar de vez anonimiza o histórico (D2) | feito | grupo B |
-| fix-18 … fix-24 (P2/P3) | no backlog | — |
+| fix-18 acessibilidade: rótulos e id único na tela de conflito | feito | P2/P3 |
+| fix-19 login: modo de teste só em endereço de teste; token exige RS256 e validade | feito | P2/P3 |
+| fix-20 erros visíveis: excluir com confirmação, foto da nota que falhou, desfazer, aguardando custo em transação | feito | P2/P3 |
+| fix-21 "hoje" acompanha a virada do dia (fuso de São Paulo) | feito | P2/P3 |
+| fix-22 listas e backup em pedaços pelo tamanho, não pela quantidade | feito | P2/P3 |
+| fix-23 testes: varredura da matriz de permissões, catálogo semeado como em produção, conferências mais firmes | feito | P2/P3 |
+| fix-24 roteiros do navegador: erro de página reprova, conferências sem falso OK, Playwright no package.json | feito | P2/P3 |
 
 Testes: 143 → 176 automáticos; roteiros novos `robustez.cjs`, `tempo-real.cjs`.

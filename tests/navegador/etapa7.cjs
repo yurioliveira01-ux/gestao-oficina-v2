@@ -20,7 +20,7 @@ const falha = (m) => { console.log('FALHA', m); process.exitCode = 1; };
   const ctx = await browser.newContext({ viewport: { width: 1360, height: 950 } });
   await ctx.addCookies([{ name: 'dev_email', value: 'yuri@oficina.test', url: B }]);
   const p = await ctx.newPage();
-  p.on('pageerror', (e) => console.log('ERRO NA PÁGINA', e.message));
+  p.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', e.message); process.exitCode = 1; });
   await p.goto(B + '/#/importar');
   await p.waitForFunction(() => !document.querySelector('input[type=file]')?.disabled);
   await p.getByLabel('Arquivo do backup do v84').setInputFiles(arquivo);
@@ -37,7 +37,7 @@ const falha = (m) => { console.log('FALHA', m); process.exitCode = 1; };
   await p.getByRole('button', { name: 'Importar de novo' }).click();
   await p.waitForFunction(() => document.querySelector('.acoes button.primario')?.textContent === 'Importar de novo' && !document.body.innerText.includes('parte '), null, { timeout: 120000 });
   const novos = await p.locator('.cartao:has(h2:text("O que vai entrar")) tbody tr td:nth-child(4)').allInnerTexts();
-  novos.every((n) => n === '0') ? ok('repetir a importação não duplica nada') : falha('repetição gravou de novo: ' + novos.join(','));
+  novos.length > 0 && novos.every((n) => n === '0') ? ok('repetir a importação não duplica nada') : falha('repetição gravou de novo: ' + novos.join(','));
   // O original do v84 no resumo do orçamento
   const imp = buildSync({ entryPoints: [path.join(__dirname, '../../src/regras/importacao.ts')], bundle: true, format: 'cjs', platform: 'node', write: false }).outputFiles[0].text;
   const mi = { exports: {} };

@@ -92,3 +92,23 @@ describe('sincronia da lista de e-mails do Access', () => {
     expect(r.corpo.resultado).toBe('nao_configurado');
   });
 });
+
+describe('auditoria: token sem validade e modo de teste fora do endereço de teste', () => {
+  it('recusa token sem data de validade (exp)', async () => {
+    const { chaves, privateKey } = await chavesDeTeste();
+    const semExp = await new SignJWT({ email: 'yuri@oficina.test' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'chave-1' })
+      .setIssuer(`https://${EQUIPE}.cloudflareaccess.com`)
+      .setAudience(AUD)
+      .setIssuedAt()
+      .sign(privateKey);
+    expect(await emailDoTokenAccess(semExp, { equipe: EQUIPE, aud: AUD, chaves })).toBeNull();
+  });
+
+  it('MODO=teste não aceita o e-mail no cabeçalho vindo de um endereço de verdade', async () => {
+    const req = (url: string) => new Request(url, { headers: { 'X-Dev-Email': 'yuri@oficina.test' } });
+    const envTeste = { ...env, MODO: 'teste', ACCESS_EQUIPE: '', ACCESS_AUD: '' } as never;
+    expect(await emailDaRequisicao(req('https://oficina.test/api/eu'), envTeste)).toBe('yuri@oficina.test');
+    expect(await emailDaRequisicao(req('https://gestao-oficina.oficina-moveis.workers.dev/api/eu'), envTeste)).toBeNull();
+  });
+});

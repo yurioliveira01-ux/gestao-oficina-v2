@@ -105,6 +105,9 @@ function campoJson(tabela: NomeTabela, nome: string): string {
  * O Worker só junta os pedaços: listas grandes (estoque, catálogo) não gastam o tempo de processamento
  * do plano gratuito (10 ms por chamada) convertendo milhares de linhas.
  */
+/** Tamanho de cada pedaço de JSON montado no banco (caracteres), longe do limite de 2 MB por valor do D1. */
+export const TAMANHO_DO_PEDACO = 600_000;
+
 export async function listarComoTexto(ctx: Contexto, tabela: NomeTabela, opcoes: { lixeira?: boolean } = {}): Promise<string> {
   exigirLeitura(ctx, tabela);
   const r = regra(ctx.usuario.perfil, tabela);
@@ -115,9 +118,12 @@ export async function listarComoTexto(ctx: Contexto, tabela: NomeTabela, opcoes:
     .map((c) => `'${c}', ${campoJson(tabela, c)}`)
     .join(', ')})`;
   const { results } = await ctx.env.DB.prepare(
+    // Pedaços pelo tamanho acumulado (~600 mil caracteres), não por número de linhas: o D1 limita cada valor
+    // a 2 MB, e linhas grandes (originais do v84, textos longos) estouravam um pedaço fixo de 400 linhas.
     `SELECT json_group_array(json(j)) AS parte FROM (
-       SELECT ${objeto} AS j, (ROW_NUMBER() OVER (ORDER BY criado_em, id) - 1) / ${tabela === 'v84_originais' ? 40 : 400} AS grupo
-       FROM ${tabela} WHERE ${condicoes.join(' AND ')} ORDER BY criado_em, id
+       SELECT j, (SUM(length(j)) OVER (ORDER BY criado_em, id ROWS UNBOUNDED PRECEDING) - length(j)) / ${TAMANHO_DO_PEDACO} AS grupo FROM (
+         SELECT ${objeto} AS j, criado_em, id FROM ${tabela} WHERE ${condicoes.join(' AND ')}
+       )
      ) GROUP BY grupo ORDER BY grupo`,
   ).all<{ parte: string }>();
   const partes = results.map((x) => x.parte.slice(1, -1)).filter(Boolean);

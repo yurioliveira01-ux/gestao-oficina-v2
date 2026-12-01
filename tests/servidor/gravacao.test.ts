@@ -180,6 +180,7 @@ describe('histórico e backup', () => {
     ]);
     const taina = (await chamar(YURI, 'GET', '/api/t/usuarios')).corpo.registros.find((u: any) => u.email === TAINA);
     const porPessoa = (await chamar(YURI, 'GET', `/api/historico?usuario=${taina.id}`)).corpo.entradas;
+    expect(porPessoa.length).toBeGreaterThan(0);
     expect(porPessoa.every((e: any) => e.usuario_nome === 'Tainá')).toBe(true);
   });
 

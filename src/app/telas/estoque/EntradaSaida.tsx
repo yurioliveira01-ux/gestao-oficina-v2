@@ -8,6 +8,7 @@ import type { Registro } from '../../../shared/tabelas';
 import type { RespostaGravacao } from '../../../shared/api';
 import { dados, useConexao, useTabela } from '../../dados';
 import { useClienteDoProjeto } from '../../projetos';
+import { useHoje } from '../../hoje';
 import { usePode, useUsuario } from '../../sessao';
 import { BarraSalvar, CampoNumero, mensagemDeErro, useEdicao } from '../../componentes/Formulario';
 import { data as dataBr, lerNumero, reais } from '../../formato';
@@ -209,7 +210,7 @@ export function numeroDe(texto: string) {
   return lerNumero(texto) ?? NaN;
 }
 
-function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial: string | null; aoGravar: (msg: string) => void }) {
+function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial: string | null; aoGravar: (msg: string, alerta?: string) => void }) {
   const usuario = useUsuario();
   const admin = usuario.perfil === 'administrador';
   const conexao = useConexao();
@@ -218,7 +219,11 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
   const [fornecedor, setFornecedor] = useState('');
   const [nota, setNota] = useState('');
   const [custo, setCusto] = useState('');
-  const [quando, setQuando] = useState(hojeEmSaoPaulo());
+  // Data da entrada: "hoje" até a pessoa escolher outra (o formulário fica aberto de um dia para o outro).
+  const hoje = useHoje();
+  const [escolhida, setEscolhida] = useState<string | null>(null);
+  const quando = escolhida ?? hoje;
+  const setQuando = (d: string) => setEscolhida(d === hojeEmSaoPaulo() ? null : d);
   const [motivo, setMotivo] = useState('');
   const [foto, setFoto] = useState<File | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -255,16 +260,19 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
           };
           const { registro: r, repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
           codigo.concluir();
-          let aviso = repetido ? JA_GRAVADO : '';
+          const aviso = repetido ? JA_GRAVADO : '';
+          let alerta: string | undefined;
           if (foto) {
             try {
               await enviarFotoDaNota(r, foto);
             } catch (err) {
-              aviso += ' ' + mensagemDeErro(err);
+              // A entrada foi gravada; só a foto falhou: aviso em amarelo, com o caminho para enviar de novo.
+              alerta = `A foto da nota não foi enviada (${mensagemDeErro(err)}). Para enviar de novo: Lançamentos de hoje → Editar → Enviar foto da nota.`;
             }
           }
           aoGravar(
             `Entrada registrada: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'}. Saldo: ${qtd(estoque.saldoDe(material) + q, m?.unidade)}.${c === null ? ' Custo: aguardando.' : ''}${aviso}`,
+            alerta,
           );
           // Fica no formulário com o fornecedor, a nota e a foto: os outros itens da mesma nota vão mais rápido.
           setMaterial(null);
@@ -537,6 +545,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   const producao = useTabela('producao');
   const nomeProjeto = useClienteDoProjeto();
   const [erroFoto, setErroFoto] = useState<string | null>(null);
+  const [erroDesfazer, setErroDesfazer] = useState<string | null>(null);
   const [enviandoFoto, setEnviandoFoto] = useState(false);
   const veCusto = useCamposVisiveis('movimentacoes', ['custo_unitario']).length > 0;
   const v = (c: string) => edicao.valor(c);
@@ -712,12 +721,13 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
                 await dados.excluir('movimentacoes', m);
                 aoFechar();
               } catch (err) {
-                setErroFoto(mensagemDeErro(err));
+                setErroDesfazer(mensagemDeErro(err));
               }
             }}
           >
             Desfazer lançamento
           </button>
+          {erroDesfazer && <span className="erro">{erroDesfazer}</span>}
         </div>
       )}
     </div>
@@ -771,8 +781,10 @@ export function EntradaSaida() {
     .filter((m) => !m.id.startsWith('v84-') && (m.data === hoje || diaEmSaoPaulo(m.criado_em) === hoje))
     .sort(maisRecentes)
     .slice(0, 30);
-  const gravou = (msg: string) => {
+  const [alerta, setAlerta] = useState<string | null>(null);
+  const gravou = (msg: string, novoAlerta?: string) => {
     setMensagem(msg);
+    setAlerta(novoAlerta ?? null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   return (
@@ -781,6 +793,11 @@ export function EntradaSaida() {
       {mensagem && (
         <p className="aviso-sucesso" role="status">
           {mensagem}
+        </p>
+      )}
+      {alerta && (
+        <p className="aviso-colega" role="alert">
+          {alerta}
         </p>
       )}
       {!pode.gravar ? (

@@ -12,6 +12,7 @@ import type { UsuarioAtual } from '../../shared/api';
 import { NOME_PERFIL } from '../../shared/opcoes';
 import { useConexao, useTabela } from '../dados';
 import { useClienteDoProjeto } from '../projetos';
+import { useHoje } from '../hoje';
 import { GraficoTabela } from '../componentes/Grafico';
 import { CartaoGrafico, GraficoColunas, GraficoLinhas, GraficoVelas, TabelaDoGrafico, corDaSerie, reaisCurto, rotuloReais } from '../componentes/Graficos';
 import { clientesNovosSemOrcamento, entregasPorEquipe, mesesDoAno, receitaEGastos, velasDoCaixa } from '../../regras/painel';
@@ -75,7 +76,7 @@ function PainelAlmoxarifado() {
   const estoque = useEstoque();
   const producao = useTabela('producao');
   const nomeProjeto = useClienteDoProjeto();
-  const hoje = hojeEmSaoPaulo();
+  const hoje = useHoje();
   const deHoje = estoque.movimentacoes.lista.filter((m) => m.data === hoje);
   const emProducao = producao.lista.filter((p) => p.etapa !== 'Concluído').sort(maisRecentes);
   return (
@@ -110,15 +111,6 @@ function PainelAlmoxarifado() {
   );
 }
 
-/** "Hoje" em São Paulo, que vira sozinho à meia-noite (o painel fica aberto o dia todo). */
-function useHoje() {
-  const [hoje, setHoje] = useState(hojeEmSaoPaulo);
-  useEffect(() => {
-    const t = setInterval(() => setHoje(hojeEmSaoPaulo()), 60_000);
-    return () => clearInterval(t);
-  }, []);
-  return hoje;
-}
 
 const diasAtras = (dia: string, hoje: string) => {
   const n = Math.round((Date.parse(hoje + 'T12:00:00Z') - Date.parse(dia + 'T12:00:00Z')) / 86_400_000);
@@ -378,10 +370,9 @@ function EntregasPorEquipe({ ano, hoje, medida, resumos, carregada }: { ano: str
 }
 
 /** Fluxos dos últimos 3 meses e dos próximos 2 (como o v84): entregas e, para a administração, recebimentos. */
-function Fluxos({ admin, resumos, orcamentos }: { admin: boolean; resumos: ResumoProjeto[]; orcamentos: Orcamento[] }) {
+function Fluxos({ admin, resumos, orcamentos, hoje }: { admin: boolean; resumos: ResumoProjeto[]; orcamentos: Orcamento[]; hoje: string }) {
   const lancamentos = useTabela('lancamentos', admin);
   const producao = useTabela('producao');
-  const hoje = hojeEmSaoPaulo();
   const porProducao = new Map(resumos.map((r) => [r.projeto.p.id, r]));
   const entregas = entregasDaProducao(producao.lista as never, (id) => {
     const r = porProducao.get(id);
@@ -452,7 +443,7 @@ function Graficos({ admin, hoje, resumos, carregada, orcamentos }: { admin: bool
           <div className="grade-graficos">
             <EntregasPorEquipe ano={ano} hoje={hoje} medida="valor" resumos={resumos} carregada={carregada} />
             <div>
-              <Fluxos admin resumos={resumos} orcamentos={orcamentos} />
+              <Fluxos admin resumos={resumos} orcamentos={orcamentos} hoje={hoje} />
             </div>
           </div>
         </>
@@ -460,7 +451,7 @@ function Graficos({ admin, hoje, resumos, carregada, orcamentos }: { admin: bool
         <div className="grade-graficos">
           <EntregasPorEquipe ano={ano} hoje={hoje} medida="quantidade" resumos={resumos} carregada={carregada} />
           <div>
-            <Fluxos admin={false} resumos={resumos} orcamentos={orcamentos} />
+            <Fluxos admin={false} resumos={resumos} orcamentos={orcamentos} hoje={hoje} />
           </div>
         </div>
       )}

@@ -14,7 +14,7 @@ const R = String(Date.now()).slice(-5);
     await ctx.addCookies([{ name: 'dev_email', value: email, url: B }]);
     await ctx.route('https://viacep.com.br/**', (r) => r.fulfill({ json: { logradouro: 'Rua Coronel Teófilo Leme', bairro: 'Centro', localidade: 'Bragança Paulista', uf: 'SP' } }));
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => console.log('ERRO NA PÁGINA', email, e.message));
+    page.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', email, e.message); process.exitCode = 1; });
     return { ctx, page };
   }
   const foto = (p, n) => p.screenshot({ path: `${OUT}/${n}.png` });

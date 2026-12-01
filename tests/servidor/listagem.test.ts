@@ -5,6 +5,7 @@ import { env } from 'cloudflare:test';
 import { chamar, prepararEquipe, YURI, TAINA, MATHEUS } from './ajuda';
 import { listar, listarComoTexto, type Contexto } from '../../src/worker/registros';
 import { NOMES_TABELAS } from '../../src/shared/tabelas';
+import { PERMISSOES } from '../../src/shared/permissoes';
 import { colunasDoBanco, exportarBase } from '../../src/worker/backup';
 import type { Perfil } from '../../src/shared/opcoes';
 
@@ -24,13 +25,13 @@ describe('lista montada pelo banco', () => {
     await chamar(YURI, 'POST', '/api/t/producao', { dados: { nome_projeto: 'Cozinha', etapa: 'Concluído', ambientes_concluidos: ['cozinha', 'sala'], orcamento_id: o.id } });
     for (const perfil of ['administrador', 'vendas', 'almoxarifado'] as const) {
       for (const tabela of NOMES_TABELAS) {
-        let esperado: unknown;
-        try {
-          esperado = await listar(ctx(perfil), tabela);
-        } catch (e) {
+        if (PERMISSOES[tabela][perfil].ler === 'nada') {
+          // Sem leitura: as duas formas recusam (e só nesse caso).
+          await expect(listar(ctx(perfil), tabela)).rejects.toThrow();
           await expect(listarComoTexto(ctx(perfil), tabela)).rejects.toThrow();
           continue;
         }
+        const esperado = await listar(ctx(perfil), tabela);
         const texto = JSON.parse(await listarComoTexto(ctx(perfil), tabela));
         expect(texto, `${perfil} / ${tabela}`).toEqual(JSON.parse(JSON.stringify(esperado)));
       }
@@ -42,7 +43,9 @@ describe('lista montada pelo banco', () => {
     for (let i = 0; i < linhas.length; i += 100)
       await env.DB.prepare(`INSERT INTO materiais (id, versao, criado_em, criado_por, alterado_em, alterado_por, nome, unidade, catalogo) VALUES ${linhas.slice(i, i + 100).join(',')}`).run();
     const r = await chamar(TAINA, 'GET', '/api/t/materiais');
-    expect(r.corpo.registros).toHaveLength(950);
+    const total = (await env.DB.prepare('SELECT COUNT(*) AS n FROM materiais').first<{ n: number }>())!.n;
+    expect(total).toBeGreaterThanOrEqual(950 + 900); // 950 novos + o catálogo semeado
+    expect(r.corpo.registros).toHaveLength(total);
     const esperado = (await listar(ctx('vendas'), 'materiais')).registros.map((x) => x.id);
     expect(r.corpo.registros.map((x: { id: string }) => x.id)).toEqual(esperado);
   });

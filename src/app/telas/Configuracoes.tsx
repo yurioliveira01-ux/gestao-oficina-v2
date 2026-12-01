@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Registro } from '../../shared/tabelas';
 import { sextaFeiraSanta } from '../../regras';
 import { dados, useConexao, useTabela } from '../dados';
-import { BarraSalvar, CampoEditavel, CampoNumero, mensagemDeErro, TelaConflito, useEdicao, useTravaDeEnvio } from '../componentes/Formulario';
+import { BarraSalvar, CampoEditavel, CampoNumero, mensagemDeErro, TelaConflito, useEdicao, useTravaDeEnvio, useExcluir } from '../componentes/Formulario';
 import { Icone } from '../componentes/Icone';
 import { data, pct, reais } from '../formato';
 
@@ -319,6 +319,7 @@ function Feriados() {
 // ------------------------------------------------------------ equipes
 
 function Integrante({ registro }: { registro: Registro }) {
+  const remover = useExcluir();
   const edicao = useEdicao('integrantes', registro);
   return (
     <li className="integrante">
@@ -340,10 +341,11 @@ function Integrante({ registro }: { registro: Registro }) {
         </button>
       )}
       {edicao.estado === 'salvo' && <span className="ok-mini">✓</span>}
-      <button className="link perigo-texto" onClick={() => void dados.excluir('integrantes', registro).catch(() => {})}>
+      <button className="link perigo-texto" onClick={() => remover.excluir('integrantes', registro, `Remover ${String(registro.nome)} da equipe?`)}>
         Remover
       </button>
       {edicao.erro && <span className="erro">{edicao.erro}</span>}
+        {remover.erro && <span className="erro">{remover.erro}</span>}
       {edicao.conflito && (
         <TelaConflito tabela="integrantes" conflito={edicao.conflito} meus={Object.fromEntries(edicao.alterados.map((c) => [c, edicao.valor(c)]))} aoResolver={(v) => void edicao.resolver(v)} />
       )}

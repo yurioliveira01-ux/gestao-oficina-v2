@@ -29,6 +29,8 @@ export async function emailDoTokenAccess(
     const { payload } = await jwtVerify(token, opcoes.chaves ?? chavesDoAccess(opcoes.equipe), {
       issuer: `https://${opcoes.equipe}.cloudflareaccess.com`,
       audience: opcoes.aud,
+      algorithms: ['RS256'], // o Access assina só com RS256
+      requiredClaims: ['exp'],
     });
     return typeof payload.email === 'string' && payload.email.includes('@') ? payload.email.toLowerCase() : null;
   } catch {
@@ -50,9 +52,16 @@ const ehLocal = (url: string) => {
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
 };
 
+const ehDeTeste = (url: string) => {
+  const host = new URL(url).hostname;
+  return host.endsWith('.test') || ehLocal(url);
+};
+
 /** E-mail de quem fez a requisição, conforme o modo. */
 export async function emailDaRequisicao(req: Request, env: Env): Promise<string | null> {
-  if (env.MODO === 'teste' || (env.MODO === 'dev' && ehLocal(req.url))) {
+  // Modo de teste só vale no endereço dos testes automáticos (*.test); modo dev só no próprio computador.
+  // Se alguém ligar MODO=teste em produção por engano, ninguém entra sem o Access.
+  if ((env.MODO === 'teste' && ehDeTeste(req.url)) || (env.MODO === 'dev' && ehLocal(req.url))) {
     const email = req.headers.get('X-Dev-Email') ?? lerCookie(req.headers.get('Cookie'), 'dev_email');
     return email?.includes('@') ? email.trim().toLowerCase() : null;
   }

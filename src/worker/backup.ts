@@ -6,6 +6,7 @@
 
 import { CAMPOS_COMUNS, NOMES_TABELAS, TABELAS } from '../shared/tabelas';
 import type { Env } from './env';
+import { TAMANHO_DO_PEDACO } from './registros';
 
 const COLUNAS_HISTORICO = ['id', 'tabela', 'registro_id', 'acao', 'versao', 'usuario_id', 'usuario_nome', 'em', 'campos', 'antes', 'depois'];
 
@@ -20,12 +21,12 @@ export async function exportarBase(env: Env): Promise<{ gerado_em: string; texto
   const tabelas = [...NOMES_TABELAS, 'historico'];
   const consultas = tabelas.map((tabela) => {
     const colunas = colunasDoBanco(tabela);
-    // O histórico guarda fotos inteiras dos registros: pedaços menores (o D1 limita cada valor a 2 MB).
-    const porPedaco = tabela === 'historico' ? 150 : tabela === 'v84_originais' ? 40 : 400;
+    // Pedaços pelo tamanho acumulado (o D1 limita cada valor a 2 MB; o histórico guarda fotos inteiras).
     return env.DB.prepare(
       `SELECT json_group_array(json(j)) AS parte FROM (
-         SELECT json_object(${colunas.map((c) => `'${c}', ${c}`).join(', ')}) AS j, (ROW_NUMBER() OVER (ORDER BY rowid) - 1) / ${porPedaco} AS grupo
-         FROM ${tabela} ORDER BY rowid
+         SELECT j, (SUM(length(j)) OVER (ORDER BY r ROWS UNBOUNDED PRECEDING) - length(j)) / ${TAMANHO_DO_PEDACO} AS grupo FROM (
+           SELECT json_object(${colunas.map((c) => `'${c}', ${c}`).join(', ')}) AS j, rowid AS r FROM ${tabela}
+         )
        ) GROUP BY grupo ORDER BY grupo`,
     );
   });

@@ -31,8 +31,11 @@ export async function reiniciarBanco() {
     env.DB.prepare('PRAGMA defer_foreign_keys = true'),
     ...tabelas.map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
   ]);
+  // Os dados que as migrações semeiam, como em produção: dados iniciais (0002) e o catálogo de MDF (0005).
   const dadosIniciais = env.TEST_MIGRATIONS.find((m) => m.name.includes('dados_iniciais'))!;
   await env.DB.batch(dadosIniciais.queries.map((q) => env.DB.prepare(q)));
+  const catalogo = env.TEST_MIGRATIONS.find((m) => m.name.includes('catalogo_mdf'))!;
+  await env.DB.batch(catalogo.queries.filter((q) => /INSERT\s+INTO/i.test(q)).map((q) => env.DB.prepare(q)));
 }
 
 /** Cadastra a equipe de teste: Yuri (admin inicial), Emilly (admin), Tainá (vendas) e Matheus (almoxarifado). */

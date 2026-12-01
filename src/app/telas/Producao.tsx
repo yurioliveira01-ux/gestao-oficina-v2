@@ -4,7 +4,7 @@ import { ETAPAS_PRODUCAO, TIPOS_DESPESA_EXTRA } from '../../shared/opcoes';
 import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { usePode, useUsuario } from '../sessao';
-import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao, TelaConflito } from '../componentes/Formulario';
+import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao, TelaConflito, useExcluir } from '../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina } from '../componentes/Registro';
 import { Anexos } from '../componentes/Anexos';
 import { data, reais } from '../formato';
@@ -186,6 +186,7 @@ function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string
 }
 
 function LinhaDespesa({ x }: { x: Registro }) {
+  const remover = useExcluir();
   const e = useEdicao('despesas_extras', x);
   const pode = usePode('despesas_extras');
   const off = !pode.gravar;
@@ -218,11 +219,12 @@ function LinhaDespesa({ x }: { x: Registro }) {
       {'valor_unitario' in x && <td className="valor">{Number.isFinite(total) ? reais(total) : '—'}</td>}
       <td>
         {pode.gravar && (
-          <button className="link perigo-texto" aria-label="Remover despesa" onClick={() => void dados.excluir('despesas_extras', x).catch(() => {})}>
+          <button className="link perigo-texto" aria-label="Remover despesa" onClick={() => remover.excluir('despesas_extras', x)}>
             ×
           </button>
         )}
         {e.erro && <span className="erro">{e.erro}</span>}
+        {remover.erro && <span className="erro">{remover.erro}</span>}
         {e.conflito && <TelaConflito tabela="despesas_extras" conflito={e.conflito} meus={Object.fromEntries(e.alterados.map((c) => [c, e.valor(c)]))} aoResolver={(r) => void e.resolver(r)} />}
       </td>
     </tr>

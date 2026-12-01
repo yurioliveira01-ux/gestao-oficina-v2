@@ -13,7 +13,7 @@ const valor = (t) => Number(t.replace(/[^\d,-]/g, '').replace(',', '.'));
     const ctx = await browser.newContext({ viewport: { width: 1360, height: 950 } });
     await ctx.addCookies([{ name: 'dev_email', value: email, url: B }]);
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => console.log('ERRO NA PÁGINA', email, e.message));
+    page.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', email, e.message); process.exitCode = 1; });
     return page;
   }
   const foto = (p, n) => p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true });

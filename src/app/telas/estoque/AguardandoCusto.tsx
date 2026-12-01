@@ -72,8 +72,11 @@ function CartaoEntrada({ m, estoque }: { m: Registro; estoque: Estoque }) {
           setErro(null);
           setEnviando(true);
           try {
-            await dados.alterar('movimentacoes', m, { custo_unitario: custo });
-            if (atualizarCadastro && material && material.custo_unitario !== custo) await dados.alterar('materiais', material, { custo_unitario: custo });
+            // Lançamento e cadastro juntos: se um falha, nenhum muda (antes, a entrada saía da lista e o erro do cadastro sumia).
+            await dados.gravarJunto([
+              { acao: 'alterar', tabela: 'movimentacoes', registro: m, dados: { custo_unitario: custo } },
+              ...(atualizarCadastro && material && material.custo_unitario !== custo ? [{ acao: 'alterar' as const, tabela: 'materiais' as const, registro: material, dados: { custo_unitario: custo } }] : []),
+            ]);
           } catch (err) {
             setErro(mensagemDeErro(err));
           }

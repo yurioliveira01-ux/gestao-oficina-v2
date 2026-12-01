@@ -254,9 +254,12 @@ describe('tempo real da cópia', () => {
     const almox = await abrir(MATHEUS);
     const r = await chamar(TAINA, 'POST', `/api/orcamentos/${o.id}/duplicar`, {});
     expect(r.status).toBe(201);
+    // Só os avisos desta duplicação (pelo número de sequência), mesmo que outro aviso chegue junto.
+    const seqs = new Set(r.corpo.mudancas.map((m: any) => m.seq));
+    const destes = (msgs: any[]) => msgs.filter((m) => m.tipo === 'mudanca' && seqs.has(m.seq));
     const esperar = async (msgs: any[], n: number) => {
-      for (let i = 0; i < 50 && msgs.filter((m) => m.tipo === 'mudanca').length < n; i++) await new Promise((ok) => setTimeout(ok, 20));
-      return msgs.filter((m) => m.tipo === 'mudanca');
+      for (let i = 0; i < 50 && destes(msgs).length < n; i++) await new Promise((ok) => setTimeout(ok, 20));
+      return destes(msgs);
     };
     const recebidas = await esperar(vendas, 10);
     expect(recebidas).toHaveLength(10);

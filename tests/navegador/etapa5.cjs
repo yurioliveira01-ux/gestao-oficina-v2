@@ -14,7 +14,7 @@ const RODADA = String(Date.now()).slice(-5);
     const ctx = await browser.newContext(opts);
     await ctx.addCookies([{ name: 'dev_email', value: email, url: B }]);
     const page = await ctx.newPage();
-    page.on('pageerror', (e) => console.log('ERRO NA PÁGINA', email, e.message));
+    page.on('pageerror', (e) => { console.log('ERRO NA PÁGINA', email, e.message); process.exitCode = 1; });
     page.on('console', (m) => m.type() === 'error' && !m.text().includes('409') && console.log('CONSOLE', email, m.text()));
     return page;
   }
@@ -96,7 +96,8 @@ const RODADA = String(Date.now()).slice(-5);
   const opcoes = await mat.getByLabel(/^Projeto/).locator('option').allInnerTexts();
   let projeto = null;
   if (opcoes.length > 1) {
-    projeto = opcoes[1].split(' · ')[0];
+    // O rótulo é "Cliente — projeto · …"; o cartão da produção mostra o nome do projeto.
+    projeto = opcoes[1].split(' · ')[0].split(' — ').pop().trim();
     await mat.getByLabel(/^Projeto/).selectOption({ index: 1 });
   } else {
     await mat.getByText('Uso geral').click();

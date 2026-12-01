@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { OriginalV84 } from '../../componentes/OriginalV84';
 import { dados, useTabela } from '../../dados';
 import { usePode } from '../../sessao';
-import { CampoAuto } from '../../componentes/Formulario';
+import { CampoAuto, mensagemDeErro } from '../../componentes/Formulario';
 import { data, pct, reais } from '../../formato';
 import { estimatedMaterialCosts, materialLabels } from '../../../regras/nucleo/custos';
 import { situacaoMostrada, tituloOrcamento, useOrcamentos, type Orcamento } from './dados';
@@ -73,6 +73,7 @@ export function Indicadores({ o }: { o: Orcamento }) {
 
 function AbaResumo({ o }: { o: Orcamento }) {
   const pode = usePode('orcamentos');
+  const [erroPadroes, setErroPadroes] = useState<string | null>(null);
   const config = useTabela('configuracoes').lista[0];
   const materiais = useTabela('materiais');
   const q = o.calc.resultado;
@@ -135,18 +136,22 @@ function AbaResumo({ o }: { o: Orcamento }) {
           {pode.gravar && config && (
             <button
               className="secundario"
-              onClick={() =>
-                void dados.alterar('orcamentos', r, {
-                  imposto: config.imposto_padrao ?? null,
-                  comissao_indicador: config.comissao_padrao ?? 0,
-                  margem: config.margem_padrao ?? 0,
-                  ...(modo === 'Multiplicador' ? { multiplicador: config.multiplicador_padrao ?? 3 } : {}),
-                })
-              }
+              onClick={() => {
+                setErroPadroes(null);
+                dados
+                  .alterar('orcamentos', r, {
+                    imposto: config.imposto_padrao ?? null,
+                    comissao_indicador: config.comissao_padrao ?? 0,
+                    margem: config.margem_padrao ?? 0,
+                    ...(modo === 'Multiplicador' ? { multiplicador: config.multiplicador_padrao ?? 3 } : {}),
+                  })
+                  .catch((e) => setErroPadroes(mensagemDeErro(e)));
+              }}
             >
               Usar padrões das Configurações
             </button>
           )}
+          {erroPadroes && <p className="erro">{erroPadroes}</p>}
         </div>
       </div>
       <div className="grade-duas">
