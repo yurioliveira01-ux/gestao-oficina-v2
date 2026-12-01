@@ -4,7 +4,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
-import { montarCompras } from './compras';
+import { ligarItem, montarCompras } from './compras';
 import { semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
@@ -115,6 +115,13 @@ app.get('/api/compras', exigirPerfil('administrador', 'almoxarifado'), async (c)
     iaDisponivel: Boolean(c.env.ANTHROPIC_API_KEY),
   };
   return c.json(resposta);
+});
+
+app.post('/api/compras/ligar', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (typeof dados.itemId !== 'string' || typeof dados.materialId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o item e o material.');
+  await ligarItem(contexto(c), dados.itemId, dados.materialId);
+  return c.json({ ok: true });
 });
 
 app.get('/api/historico', exigirAdministrador, async (c) => {

@@ -2,7 +2,8 @@
 // A lista nunca é gravada: depende do estoque de agora.
 
 import { calcularCompras, type EntradaCompras, type ListaDeCompras } from '../regras/compras';
-import type { Contexto } from './registros';
+import { ErroApi } from './conversao';
+import { alterar, type Contexto } from './registros';
 
 export const ETAPAS_DE_COMPRA = ['Projeto executivo', 'Compra de materiais'];
 const SITUACOES = ['Aprovado', 'Parcialmente aprovado'];
@@ -75,4 +76,23 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
 /** A lista completa (com custos). Quem entrega ao almoxarifado passa por `semValores`. */
 export async function montarCompras(ctx: Contexto): Promise<ListaDeCompras> {
   return calcularCompras(await carregarEntrada(ctx));
+}
+
+/**
+ * Uma pessoa confirma a ligação de um item da seção "Revisar" a um material do estoque.
+ * Só grava `material_id`: custo, quantidade, perda e preço do orçamento não mudam.
+ */
+export async function ligarItem(ctx: Contexto, itemId: string, materialId: string): Promise<void> {
+  const db = ctx.env.DB;
+  const item = await db.prepare('SELECT versao, material_id FROM orcamento_itens WHERE id = ? AND excluido_em IS NULL').bind(itemId).first<{ versao: number; material_id: string | null }>();
+  const emRevisar = (await montarCompras(ctx)).revisar.some((r) => r.itemId === itemId);
+  if (!item || !emRevisar) {
+    if (item?.material_id) throw new ErroApi(409, 'ja_ligado', 'Este item já está ligado a um material.');
+    throw new ErroApi(422, 'fora_de_revisar', 'Este item não está na lista para revisar.');
+  }
+  const material = await db.prepare('SELECT catalogo FROM materiais WHERE id = ? AND excluido_em IS NULL').bind(materialId).first<{ catalogo: number }>();
+  if (!material || material.catalogo === 1) throw new ErroApi(422, 'material_invalido', 'Escolha um material do estoque (não do catálogo de referência).');
+  // O almoxarifado não edita os itens do orçamento: a ligação é automática, em nome de quem confirmou.
+  const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+  await alterar(automatico, 'orcamento_itens', itemId, { versao: item.versao, dados: {} }, { material_id: materialId });
 }
