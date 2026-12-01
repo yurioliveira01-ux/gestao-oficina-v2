@@ -71,9 +71,54 @@ export interface ItemRevisar {
   sugestaoMaterialId: string | null;
 }
 
+/** Uma linha da lista de UM projeto: precisa − já retirado = do estoque + comprar. */
+export interface LinhaProjeto {
+  materialId: string;
+  nome: string;
+  unidade: string;
+  fornecedor: string | null;
+  /** Total que o projeto precisa (quantidade × (1 + perda/100)). */
+  precisa: number;
+  /** O que já saiu do estoque para este projeto. */
+  retirado: number;
+  /** Quanto tem em estoque agora (nunca abaixo de zero), para conferir. */
+  saldo: number;
+  /** Quanto deste saldo fica reservado para este projeto (na ordem de reserva). */
+  doEstoque: number;
+  /** O que falta comprar para este projeto. */
+  comprar: number;
+  custoEstimado: number | null;
+}
+
+export interface ProjetoCompra {
+  producaoId: string;
+  orcamentoId: string;
+  nome: string;
+  etapa: string;
+  linhas: LinhaProjeto[];
+  /** Custo do que falta comprar neste projeto (nulo sem nenhum custo cadastrado). */
+  custoEstimado: number | null;
+}
+
+/** Reposição do estoque mínimo: não é de nenhum projeto. */
+export interface LinhaReposicao {
+  materialId: string;
+  nome: string;
+  unidade: string;
+  fornecedor: string | null;
+  saldo: number;
+  estoqueMinimo: number;
+  reposicao: number;
+  custoEstimado: number | null;
+}
+
 export interface ListaDeCompras {
+  /** Compra junta: tudo de todos os projetos mais a reposição, por fornecedor. */
   grupos: { fornecedor: string | null; linhas: LinhaCompra[] }[];
   revisar: ItemRevisar[];
+  /** A lista de cada projeto, na ordem de reserva do estoque. */
+  projetos: ProjetoCompra[];
+  reposicao: LinhaReposicao[];
 }
 
 /** Mesmo arredondamento de saldos em estoque.ts: sem resíduos como 0,30000000000000004. */
@@ -117,6 +162,8 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
 
   const nomeDoProjeto = new Map(projetos.map((p) => [p.producaoId, p.nome]));
   const porFornecedor = new Map<string | null, LinhaCompra[]>();
+  const linhasDoProjeto = new Map<string, LinhaProjeto[]>(projetos.map((p) => [p.producaoId, []]));
+  const reposicoes: LinhaReposicao[] = [];
 
   for (const m of e.materiais) {
     if (m.catalogo) continue;
@@ -129,15 +176,27 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
     for (const p of projetos) {
       const bruta = porProjeto.get(p.producaoId);
       if (bruta === undefined) continue;
-      const precisa = Math.max(0, arredondar(bruta - (e.retirado.get(`${p.producaoId}|${m.id}`) ?? 0)));
-      if (precisa <= 0) continue;
+      const jaRetirado = Math.min(bruta, Math.max(0, e.retirado.get(`${p.producaoId}|${m.id}`) ?? 0));
+      const precisa = Math.max(0, arredondar(bruta - jaRetirado));
       const usado = Math.min(precisa, restante);
       restante = arredondar(restante - usado);
-      comprar = arredondar(comprar + (precisa - usado));
+      const falta = arredondar(precisa - usado);
+      linhasDoProjeto.get(p.producaoId)?.push({
+        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor: texto(m.fornecedor) || null,
+        precisa: bruta, retirado: jaRetirado, saldo, doEstoque: usado, comprar: falta,
+        custoEstimado: m.custoUnitario === null ? null : arredondar(falta * m.custoUnitario),
+      });
+      if (precisa <= 0) continue;
+      comprar = arredondar(comprar + falta);
       necessario = arredondar(necessario + precisa);
       origem.push({ producaoId: p.producaoId, nome: nomeDoProjeto.get(p.producaoId) ?? '', quantidade: precisa });
     }
     const reposicao = Math.max(0, arredondar((m.estoqueMinimo ?? 0) - restante));
+    if (reposicao > 0)
+      reposicoes.push({
+        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor: texto(m.fornecedor) || null, saldo, estoqueMinimo: m.estoqueMinimo ?? 0, reposicao,
+        custoEstimado: m.custoUnitario === null ? null : arredondar(reposicao * m.custoUnitario),
+      });
     const total = arredondar(comprar + reposicao);
     if (total <= 0) continue;
     const fornecedor = texto(m.fornecedor) || null;
@@ -152,12 +211,27 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
   const grupos = [...porFornecedor.entries()]
     .map(([fornecedor, linhas]) => ({ fornecedor, linhas: linhas.sort((a, b) => ptBR.compare(a.nome, b.nome)) }))
     .sort((a, b) => (a.fornecedor === null ? 1 : b.fornecedor === null ? -1 : ptBR.compare(a.fornecedor, b.fornecedor)));
-  return { grupos, revisar };
+  const porNomeDoFornecedor = (a: string | null, b: string | null) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : ptBR.compare(a, b));
+  const projetosDaLista: ProjetoCompra[] = projetos.map((p) => {
+    const linhas = (linhasDoProjeto.get(p.producaoId) ?? []).sort((a, b) => porNomeDoFornecedor(a.fornecedor, b.fornecedor) || ptBR.compare(a.nome, b.nome));
+    const custos = linhas.filter((l) => l.custoEstimado !== null);
+    return {
+      producaoId: p.producaoId, orcamentoId: p.orcamentoId, nome: p.nome, etapa: p.etapa, linhas,
+      custoEstimado: custos.length ? arredondar(custos.reduce((t, l) => t + (l.custoEstimado ?? 0), 0)) : null,
+    };
+  });
+  reposicoes.sort((a, b) => porNomeDoFornecedor(a.fornecedor, b.fornecedor) || ptBR.compare(a.nome, b.nome));
+  return { grupos, revisar, projetos: projetosDaLista, reposicao: reposicoes };
 }
 
 /** A lista sem nenhum valor em reais (para o almoxarifado). */
 export function semValores(l: ListaDeCompras): ListaDeCompras {
-  return { grupos: l.grupos.map((g) => ({ ...g, linhas: g.linhas.map((x) => ({ ...x, custoEstimado: null })) })), revisar: l.revisar };
+  return {
+    grupos: l.grupos.map((g) => ({ ...g, linhas: g.linhas.map((x) => ({ ...x, custoEstimado: null })) })),
+    revisar: l.revisar,
+    projetos: l.projetos.map((p) => ({ ...p, custoEstimado: null, linhas: p.linhas.map((x) => ({ ...x, custoEstimado: null })) })),
+    reposicao: l.reposicao.map((x) => ({ ...x, custoEstimado: null })),
+  };
 }
 
 const numero = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 3 });

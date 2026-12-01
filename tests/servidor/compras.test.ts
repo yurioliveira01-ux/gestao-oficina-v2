@@ -150,8 +150,8 @@ describe('GET /api/compras por projeto', () => {
     await itemDe(b.o, await ambiente(b.o, 'B', true), mdf, 6);
     const { projetos } = (await compras()).corpo;
     expect(projetos.map((p: any) => p.nome)).toEqual(['Projeto A', 'Projeto B']);
-    expect(projetos[0].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, doEstoque: 6, comprar: 0 }]);
-    expect(projetos[1].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, doEstoque: 2, comprar: 4, custoEstimado: 400 }]);
+    expect(projetos[0].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 6, comprar: 0 }]);
+    expect(projetos[1].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 2, comprar: 4, custoEstimado: 400 }]);
     expect(projetos[1].custoEstimado).toBe(400);
   });
 

@@ -239,6 +239,9 @@ describe('mensagem de um projeto', () => {
     expect(doOutro.corpo.texto).not.toContain('MDF Branco');
     expect(doOutro.corpo.texto).not.toContain('Zé');
     expect((await chamar(MATHEUS, 'POST', '/api/compras/mensagem', { fornecedor: 'Gasômetro', producaoId: 'nao-existe' })).status).toBe(404);
+  });
+});
+
 describe('só os materiais parecidos vão à IA, e a falha aparece', () => {
   it('com centenas de materiais no estoque, o pedido leva só os candidatos', async () => {
     const c = await cenario();

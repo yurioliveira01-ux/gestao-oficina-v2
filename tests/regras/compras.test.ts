@@ -155,7 +155,6 @@ describe('mensagem fixa ao fornecedor', () => {
   });
 });
 
-<<<<<<< HEAD
 describe('lista de cada projeto', () => {
   const proj = (l: ReturnType<typeof calcularCompras>, id: string) => l.projetos.find((p) => p.producaoId === id)!;
 
@@ -166,8 +165,8 @@ describe('lista de cada projeto', () => {
       itens: [item('iB', 'pB', 'm1', 6), item('iA', 'pA', 'm1', 6)],
       saldos: new Map([['m1', 8]]),
     }));
-    expect(proj(l, 'pA').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, doEstoque: 6, comprar: 0 }]);
-    expect(proj(l, 'pB').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, doEstoque: 2, comprar: 4 }]);
+    expect(proj(l, 'pA').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, saldo: 8, doEstoque: 6, comprar: 0 }]);
+    expect(proj(l, 'pB').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, saldo: 8, doEstoque: 2, comprar: 4 }]);
     expect(l.projetos.map((p) => p.producaoId)).toEqual(['pA', 'pB']); // na ordem de reserva
   });
 
@@ -176,12 +175,12 @@ describe('lista de cada projeto', () => {
       projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10, { perda: 10 })],
       saldos: new Map([['m1', 3]]), retirado: new Map([['p1|m1', 4]]),
     }));
-    expect(proj(l, 'p1').linhas[0]).toMatchObject({ precisa: 11, retirado: 4, doEstoque: 3, comprar: 4, fornecedor: 'Gasômetro', nome: 'Material m1', unidade: 'chapa' });
+    expect(proj(l, 'p1').linhas[0]).toMatchObject({ precisa: 11, retirado: 4, saldo: 3, doEstoque: 3, comprar: 4, fornecedor: 'Gasômetro', nome: 'Material m1', unidade: 'chapa' });
   });
 
   it('o material totalmente coberto pelo estoque continua na lista do projeto, com comprar 0', () => {
     const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 2)], saldos: new Map([['m1', 50]]) }));
-    expect(proj(l, 'p1').linhas).toMatchObject([{ precisa: 2, doEstoque: 2, comprar: 0 }]);
+    expect(proj(l, 'p1').linhas).toMatchObject([{ precisa: 2, saldo: 50, doEstoque: 2, comprar: 0 }]);
     expect(l.grupos).toHaveLength(0); // e a compra geral não tem nada a comprar
   });
 
@@ -213,6 +212,11 @@ describe('lista de cada projeto', () => {
     expect(l.reposicao).toMatchObject([{ materialId: 'm1', reposicao: 3, fornecedor: 'Gasômetro' }, { materialId: 'm2', reposicao: 3, fornecedor: null }]);
   });
 
+  it('o saldo mostrado é o do estoque de agora: nunca negativo, para o usuário validar', () => {
+    const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', -3]]) }));
+    expect(proj(l, 'p1').linhas[0]).toMatchObject({ saldo: 0, doEstoque: 0, comprar: 5 });
+  });
+
   it('semValores zera o custo também nos projetos e na reposição', () => {
     const l = semValores(calcularCompras(entrada({
       projetos: [projeto('p1')], materiais: [material('m1', { estoqueMinimo: 9 })], itens: [item('i1', 'p1', 'm1', 3)],
@@ -220,7 +224,9 @@ describe('lista de cada projeto', () => {
     expect(proj(l, 'p1').custoEstimado).toBeNull();
     expect(proj(l, 'p1').linhas.every((x) => x.custoEstimado === null)).toBe(true);
     expect(l.reposicao.every((x) => x.custoEstimado === null)).toBe(true);
-=======
+  });
+});
+
 describe('candidatos para a IA', () => {
   const lista = [
     { id: 'm1', nome: 'MDF Branco 18 mm 2.750 x 1.850 mm', unidade: 'chapa' },
@@ -251,6 +257,5 @@ describe('candidatos para a IA', () => {
 
   it('item sem nenhuma palavra em comum não leva material nenhum', () => {
     expect(candidatos([item('xyzzy qwerty')], lista)).toEqual([]);
->>>>>>> fix/ia-candidatos-e-falha-visivel
   });
 });

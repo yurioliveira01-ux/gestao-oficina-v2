@@ -137,7 +137,17 @@ app.post('/api/compras/sugestoes', exigirPerfil('administrador', 'almoxarifado')
 app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
   const dados = await corpo(c);
   if (dados.fornecedor !== null && typeof dados.fornecedor !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o fornecedor (ou null para "sem fornecedor").');
-  const grupo = (await montarCompras(contexto(c))).grupos.find((g) => g.fornecedor === dados.fornecedor);
+  const lista = await montarCompras(contexto(c));
+  if (typeof dados.producaoId === 'string') {
+    // Mensagem de um projeto: só o que falta comprar dele, deste fornecedor (sem o nome do projeto no texto).
+    const linhas = lista.projetos
+      .find((p) => p.producaoId === dados.producaoId)
+      ?.linhas.filter((l) => l.comprar > 0 && l.fornecedor === dados.fornecedor)
+      .map((l) => ({ materialId: l.materialId, nome: l.nome, unidade: l.unidade, necessario: l.precisa, saldo: l.saldo, comprar: l.comprar, reposicao: 0, projetos: [], custoEstimado: null }));
+    if (!linhas?.length) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor neste projeto agora.');
+    return c.json(await redigirMensagem(c.env, dados.fornecedor, linhas));
+  }
+  const grupo = lista.grupos.find((g) => g.fornecedor === dados.fornecedor);
   if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
   return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));
 });
