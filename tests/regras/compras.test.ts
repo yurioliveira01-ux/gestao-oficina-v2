@@ -1,6 +1,6 @@
 // Regras da lista de compras: contas por código, sem banco.
 import { describe, expect, it } from 'vitest';
-import { calcularCompras, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
+import { calcularCompras, candidatos, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
 
 const projeto = (id: string, ordem = '2026-12-01', nome = `Projeto ${id}`): ProjetoEntrada => ({ producaoId: id, orcamentoId: `o-${id}`, nome, etapa: 'Projeto executivo', ordem });
 const material = (id: string, extra: Partial<MaterialEntrada> = {}): MaterialEntrada => ({
@@ -155,6 +155,7 @@ describe('mensagem fixa ao fornecedor', () => {
   });
 });
 
+<<<<<<< HEAD
 describe('lista de cada projeto', () => {
   const proj = (l: ReturnType<typeof calcularCompras>, id: string) => l.projetos.find((p) => p.producaoId === id)!;
 
@@ -219,5 +220,37 @@ describe('lista de cada projeto', () => {
     expect(proj(l, 'p1').custoEstimado).toBeNull();
     expect(proj(l, 'p1').linhas.every((x) => x.custoEstimado === null)).toBe(true);
     expect(l.reposicao.every((x) => x.custoEstimado === null)).toBe(true);
+=======
+describe('candidatos para a IA', () => {
+  const lista = [
+    { id: 'm1', nome: 'MDF Branco 18 mm 2.750 x 1.850 mm', unidade: 'chapa' },
+    { id: 'm2', nome: 'MDF Preto 15 mm', unidade: 'chapa' },
+    { id: 'm3', nome: 'Dobradiça curva 35 mm', unidade: 'un' },
+    ...Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, nome: `Parafuso ${i} cabeça chata`, unidade: 'un' })),
+  ];
+  const item = (nome: string, unidade = 'chapa') => ({ itemId: 'i', nome, unidade });
+
+  it('traz só os materiais parecidos com o item, em vez de todos', () => {
+    const r = candidatos([item('chapa branca 18')], lista);
+    expect(r.map((m) => m.id)).toContain('m1');
+    expect(r.length).toBeLessThan(40);
+    expect(r.some((m) => m.id.startsWith('p'))).toBe(false);
+  });
+
+  it('ignora acento, maiúscula e plural', () => {
+    expect(candidatos([item('dobradicas 35', 'un')], lista).map((m) => m.id)).toContain('m3');
+    expect(candidatos([item('DOBRADIÇA CURVA', 'un')], lista).map((m) => m.id)).toContain('m3');
+  });
+
+  it('respeita o limite por item e o total, e não repete material', () => {
+    const itens = Array.from({ length: 10 }, (_, i) => ({ itemId: `i${i}`, nome: 'parafuso cabeça chata', unidade: 'un' }));
+    const r = candidatos(itens, lista, 5, 12);
+    expect(r.length).toBeLessThanOrEqual(12);
+    expect(new Set(r.map((m) => m.id)).size).toBe(r.length);
+  });
+
+  it('item sem nenhuma palavra em comum não leva material nenhum', () => {
+    expect(candidatos([item('xyzzy qwerty')], lista)).toEqual([]);
+>>>>>>> fix/ia-candidatos-e-falha-visivel
   });
 });
