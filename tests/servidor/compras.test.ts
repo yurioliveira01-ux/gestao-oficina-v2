@@ -1,0 +1,139 @@
+// Rota da lista de compras: carrega os dados, aplica as regras e filtra por perfil.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { env } from 'cloudflare:test';
+import { chamar, prepararEquipe, YURI, TAINA, MATHEUS, EMILLY } from './ajuda';
+
+beforeEach(prepararEquipe);
+
+async function criar(tabela: string, dados: Record<string, unknown>, email = YURI) {
+  const r = await chamar(email, 'POST', `/api/t/${tabela}`, { dados });
+  expect(r.status, `${tabela}: ${JSON.stringify(r.corpo)}`).toBe(201);
+  return r.corpo.registro;
+}
+const lixeira = (tabela: string, id: string) => env.DB.prepare(`UPDATE ${tabela} SET excluido_em = '2026-12-01T00:00:00Z' WHERE id = ?`).bind(id).run();
+const compras = (email: string | null = YURI) => chamar(email, 'GET', '/api/compras');
+const todas = (corpo: any) => corpo.grupos.flatMap((g: any) => g.linhas);
+
+const material = (extra: Record<string, unknown> = {}) =>
+  criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 100, ...extra });
+const entrada = (m: any, quantidade: number) => criar('movimentacoes', { material_id: m.id, sentido: 'entrada', quantidade, data: '2026-11-30' }, MATHEUS);
+
+async function projeto(situacao = 'Aprovado', etapa = 'Projeto executivo', nome = 'Cozinha') {
+  const o = await criar('orcamentos', { nome_projeto: nome, modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao }, TAINA);
+  const p = await criar('producao', { orcamento_id: o.id, nome_projeto: nome, etapa });
+  return { o, p };
+}
+const ambiente = (o: any, nome: string, aprovado = false) => criar('orcamento_ambientes', { orcamento_id: o.id, nome, ordem: 0, aprovado }, TAINA);
+const itemDe = (o: any, a: any, m: any | null, quantidade: number, extra: Record<string, unknown> = {}) =>
+  criar('orcamento_itens', { orcamento_id: o.id, ambiente_id: a?.id ?? null, tipo: 'Materiais', material_id: m?.id ?? null, nome: m?.nome ?? 'Item à mão', unidade: m?.unidade ?? 'chapa', quantidade, custo_unitario: 90, perda: 0, ordem: 1, ...extra }, TAINA);
+
+describe('GET /api/compras', () => {
+  it('cenário completo: fornecedor, quantidades e custo estimado para o administrador', async () => {
+    const mdf = await material();
+    await entrada(mdf, 3);
+    const { o } = await projeto();
+    const [a1, a2] = [await ambiente(o, 'Cozinha'), await ambiente(o, 'Sala')];
+    await itemDe(o, a1, mdf, 6);
+    await itemDe(o, a2, mdf, 4);
+    const r = await compras(YURI);
+    expect(r.status, JSON.stringify(r.corpo)).toBe(200);
+    expect(r.corpo.grupos).toHaveLength(1);
+    expect(r.corpo.grupos[0].fornecedor).toBe('Gasômetro');
+    expect(r.corpo.grupos[0].linhas[0]).toMatchObject({ materialId: mdf.id, necessario: 10, saldo: 3, comprar: 7, reposicao: 0, custoEstimado: 700 });
+    expect(r.corpo.grupos[0].linhas[0].projetos).toMatchObject([{ nome: 'Cozinha', quantidade: 10 }]);
+    expect(typeof r.corpo.geradoEm).toBe('string');
+  });
+
+  it('aprovação parcial conta só os ambientes aprovados; aprovação total conta todos', async () => {
+    const mdf = await material();
+    const parcial = await projeto('Parcialmente aprovado', 'Projeto executivo', 'Parcial');
+    await itemDe(parcial.o, await ambiente(parcial.o, 'Aprovada', true), mdf, 5);
+    await itemDe(parcial.o, await ambiente(parcial.o, 'Fora', false), mdf, 7);
+    expect(todas((await compras()).corpo)[0].necessario).toBe(5);
+    const total = await projeto('Aprovado', 'Compra de materiais', 'Total');
+    await itemDe(total.o, await ambiente(total.o, 'A', false), mdf, 2);
+    expect(todas((await compras()).corpo)[0].necessario).toBe(7);
+  });
+
+  it('só entram as etapas Projeto executivo e Compra de materiais, e orçamento aprovado', async () => {
+    const mdf = await material();
+    for (const [situacao, etapa] of [['Aprovado', 'Corte de peças'], ['Aprovado', 'Concluído'], ['Recusado', 'Projeto executivo'], ['Enviado', 'Projeto executivo']]) {
+      const { o } = await projeto(situacao, etapa, `${situacao}-${etapa}`);
+      await itemDe(o, await ambiente(o, 'A', true), mdf, 3);
+    }
+    expect(todas((await compras()).corpo)).toHaveLength(0);
+  });
+
+  it('o que está na lixeira não entra (produção, orçamento, item) e movimentação excluída não conta no saldo', async () => {
+    const mdf = await material();
+    const ent = await entrada(mdf, 5);
+    const ok = await projeto('Aprovado', 'Projeto executivo', 'Ok');
+    const aOk = await ambiente(ok.o, 'A', true);
+    await itemDe(ok.o, aOk, mdf, 4);
+    const itemLixo = await itemDe(ok.o, aOk, mdf, 100);
+    await lixeira('orcamento_itens', itemLixo.id);
+    const prodLixo = await projeto('Aprovado', 'Projeto executivo', 'ProdLixo');
+    await itemDe(prodLixo.o, await ambiente(prodLixo.o, 'A', true), mdf, 100);
+    await lixeira('producao', prodLixo.p.id);
+    const orcLixo = await projeto('Aprovado', 'Projeto executivo', 'OrcLixo');
+    await itemDe(orcLixo.o, await ambiente(orcLixo.o, 'A', true), mdf, 100);
+    await lixeira('orcamentos', orcLixo.o.id);
+    expect(todas((await compras()).corpo)).toHaveLength(0); // 4 de necessidade, saldo 5
+    await lixeira('movimentacoes', ent.id);
+    const [l] = todas((await compras()).corpo);
+    expect(l).toMatchObject({ necessario: 4, saldo: 0, comprar: 4 });
+  });
+
+  it('saída já feita para o projeto abate a necessidade dele', async () => {
+    const mdf = await material();
+    await entrada(mdf, 20);
+    const { o, p } = await projeto();
+    await itemDe(o, await ambiente(o, 'A', true), mdf, 30);
+    await criar('movimentacoes', { material_id: mdf.id, sentido: 'saida', quantidade: 12, data: '2026-11-30', destino: 'projeto', producao_id: p.id, equipe_id: 'equipe-wd' }, MATHEUS);
+    const [l] = todas((await compras()).corpo);
+    expect(l).toMatchObject({ necessario: 18, saldo: 8, comprar: 10 });
+  });
+
+  it('o almoxarifado recebe a mesma lista sem nenhum valor', async () => {
+    const mdf = await material({ estoque_minimo: 2 });
+    const { o } = await projeto();
+    await itemDe(o, await ambiente(o, 'A', true), mdf, 6);
+    const adm = (await compras(YURI)).corpo;
+    const almox = await compras(MATHEUS);
+    expect(almox.status).toBe(200);
+    expect(todas(almox.corpo).every((l: any) => l.custoEstimado === null)).toBe(true);
+    expect(todas(almox.corpo).map((l: any) => l.comprar)).toEqual(todas(adm).map((l: any) => l.comprar));
+    const bruto = JSON.stringify(almox.corpo).replaceAll('custoEstimado', '');
+    expect(bruto.toLowerCase()).not.toContain('custo');
+    expect(bruto).not.toContain('R$');
+    expect(todas(adm)[0].custoEstimado).toBe(800); // (6 + 2 de reposição) × 100
+  });
+
+  it('vendas e quem não entrou não acessam; a outra administradora acessa', async () => {
+    expect((await compras(TAINA)).status).toBe(403);
+    expect((await compras(null)).status).toBe(401);
+    expect((await compras(EMILLY)).status).toBe(200);
+  });
+
+  it('iaDisponivel é falso sem a chave', async () => {
+    expect((await compras()).corpo.iaDisponivel).toBe(false);
+  });
+
+  it('item sem cadastro vai para Revisar com a sugestão guardada; sugestão de material excluído ou de catálogo sai', async () => {
+    const bom = await material();
+    const apagado = await material({ nome: 'Apagado' });
+    const catalogo = await material({ nome: 'Do catálogo', catalogo: true, fornecedor: null, custo_unitario: null });
+    const { o } = await projeto();
+    const a = await ambiente(o, 'A', true);
+    const comBom = await itemDe(o, a, null, 2, { nome: 'chapa branca', material_sugerido_id: bom.id });
+    const comApagado = await itemDe(o, a, null, 2, { nome: 'outra', material_sugerido_id: apagado.id });
+    const comCatalogo = await itemDe(o, a, null, 2, { nome: 'mais uma', material_sugerido_id: catalogo.id });
+    await lixeira('materiais', apagado.id);
+    const { revisar } = (await compras()).corpo;
+    const por = (id: string) => revisar.find((x: any) => x.itemId === id);
+    expect(por(comBom.id)).toMatchObject({ motivo: 'sem_cadastro', sugestaoMaterialId: bom.id });
+    expect(por(comApagado.id).sugestaoMaterialId).toBeNull();
+    expect(por(comCatalogo.id).sugestaoMaterialId).toBeNull();
+    expect(todas((await compras()).corpo)).toHaveLength(0);
+  });
+});

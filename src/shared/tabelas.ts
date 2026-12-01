@@ -209,6 +209,7 @@ export const TABELAS = {
       ordem: i('Ordem'),
       tipo: e('Tipo', O.TIPOS_ITEM, { obrigatorio: true }),
       material_id: r('Material do estoque', 'materiais'),
+      material_sugerido_id: r('Material sugerido pela IA', 'materiais'),
       nome: t('Descrição'),
       descricao: t('Detalhes'),
       categoria: t('Categoria'),

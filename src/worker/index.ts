@@ -3,7 +3,9 @@
 
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
-import { exigirAdministrador, exigirLogin } from './auth';
+import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
+import { montarCompras } from './compras';
+import { semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
 import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
@@ -15,7 +17,7 @@ import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importaca
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
 import './orcamentos'; // ganchos: número do orçamento, cliente que acompanha a produção
-import type { RespostaEu } from '../shared/api';
+import type { RespostaCompras, RespostaEu } from '../shared/api';
 
 export { Sala } from './sala';
 
@@ -103,6 +105,17 @@ app.get('/api/mudancas', async (c) => c.json(await mudancasDesde(contexto(c), Nu
 // ---------------------------------------------------------------- lixeira, histórico e backup
 
 app.get('/api/lixeira', async (c) => c.json({ itens: await itensDaLixeira(contexto(c)) }));
+
+app.get('/api/compras', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const ctx = contexto(c);
+  const lista = await montarCompras(ctx);
+  const resposta: RespostaCompras = {
+    ...(ctx.usuario.perfil === 'almoxarifado' ? semValores(lista) : lista),
+    geradoEm: new Date().toISOString(),
+    iaDisponivel: Boolean(c.env.ANTHROPIC_API_KEY),
+  };
+  return c.json(resposta);
+});
 
 app.get('/api/historico', exigirAdministrador, async (c) => {
   const q = c.req.query();
