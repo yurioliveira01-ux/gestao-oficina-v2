@@ -4,8 +4,8 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
-import { carregarEntrada, ligarItem, montarCompras } from './compras';
-import { iaConfigurada, redigirMensagem, sugerirLigacoes } from './compras-ia';
+import { carregarEntrada, conferirLista, ligarItem, montarCompras } from './compras';
+import { iaConfigurada, redigirMensagem, sugerirLigacoesComStatus } from './compras-ia';
 import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
@@ -125,19 +125,41 @@ app.post('/api/compras/ligar', exigirPerfil('administrador', 'almoxarifado'), as
   return c.json({ ok: true });
 });
 
+app.post('/api/compras/conferir', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (typeof dados.producaoId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o projeto.');
+  await conferirLista(contexto(c), dados.producaoId);
+  return c.json({ ok: true });
+});
+
 // Só sugere: não grava nada. Quem confirma a ligação é uma pessoa (/api/compras/ligar).
 app.post('/api/compras/sugestoes', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
   const entrada = await carregarEntrada(contexto(c));
-  const { revisar } = calcularCompras(entrada);
+  const todos = calcularCompras(entrada).revisar;
+  // Com producaoId, só os itens daquele projeto; sem ele, os de todos os projetos.
+  const producaoId = typeof dados.producaoId === 'string' ? dados.producaoId : null;
+  const revisar = producaoId ? todos.filter((r) => r.producaoId === producaoId) : todos;
+  if (producaoId && revisar.length === 0) throw new ErroApi(404, 'sem_itens', 'Este projeto não tem itens para revisar agora.');
   const comuns = entrada.materiais.filter((m) => !m.catalogo);
-  return c.json({ sugestoes: await sugerirLigacoes(c.env, revisar, comuns) });
+  return c.json(await sugerirLigacoesComStatus(c.env, revisar, comuns));
 });
 
 // As linhas vêm do servidor, nunca do pedido.
 app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
   const dados = await corpo(c);
   if (dados.fornecedor !== null && typeof dados.fornecedor !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o fornecedor (ou null para "sem fornecedor").');
-  const grupo = (await montarCompras(contexto(c))).grupos.find((g) => g.fornecedor === dados.fornecedor);
+  const lista = await montarCompras(contexto(c));
+  if (typeof dados.producaoId === 'string') {
+    // Mensagem de um projeto: só o que falta comprar dele, deste fornecedor (sem o nome do projeto no texto).
+    const linhas = lista.projetos
+      .find((p) => p.producaoId === dados.producaoId)
+      ?.linhas.filter((l) => l.comprar > 0 && (l.fornecedor !== null || (l.grupo !== 'mdf' && l.grupo !== 'fita_de_borda')) && l.fornecedor === dados.fornecedor)
+      .map((l) => ({ materialId: l.materialId, nome: l.nome, unidade: l.unidade, necessario: l.precisa, saldo: l.saldo, comprar: l.comprar, reposicao: 0, projetos: [], custoEstimado: null }));
+    if (!linhas?.length) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor neste projeto agora.');
+    return c.json(await redigirMensagem(c.env, dados.fornecedor, linhas));
+  }
+  const grupo = lista.grupos.find((g) => g.fornecedor === dados.fornecedor && !g.categoria);
   if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
   return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));
 });

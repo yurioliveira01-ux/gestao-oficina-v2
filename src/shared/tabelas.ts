@@ -258,6 +258,9 @@ export const TABELAS = {
       observacoes: t('Observações'),
       prazo_na_conclusao: d('Prazo na data da conclusão'),
       equipe_na_conclusao: t('Equipe na data da conclusão'),
+      compras_conferida_em: { tipo: 'datahora', rotulo: 'Lista de compras conferida em', sistema: true },
+      compras_conferida_por: t('Lista de compras conferida por', { sistema: true }),
+      compras_conferida_assinatura: t('Assinatura da lista de compras conferida', { sistema: true }),
     },
   },
 
@@ -283,6 +286,7 @@ export const TABELAS = {
     campos: {
       nome: t('Material', { obrigatorio: true }),
       tipo: t('Tipo de material'),
+      categoria: e('Categoria (compras)', O.CATEGORIAS_MATERIAL),
       fornecedor: t('Fornecedor'),
       descricao: t('Descrição'),
       unidade: t('Unidade', { obrigatorio: true }),

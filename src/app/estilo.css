@@ -243,6 +243,11 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .abas { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); margin: 14px 0 20px; overflow-x: auto; }
 .abas a { padding: 10px 14px; text-decoration: none; color: var(--texto-suave); border-bottom: 2px solid transparent; white-space: nowrap; font-weight: 500; }
 .abas a[aria-selected='true'] { color: var(--acento-forte); border-color: var(--acento-forte); }
+.abas button { padding: 10px 14px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-suave); white-space: nowrap; font-weight: 500; cursor: pointer; box-shadow: none; }
+.abas button[aria-selected='true'] { color: var(--acento-forte); border-color: var(--acento-forte); }
+.cartao-projeto, .revisar-do-projeto { margin-bottom: 14px; }
+.conferencia { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.revisar-do-projeto { border-top: 1px solid var(--borda); }
 
 .integrantes { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 6px; }
 .integrante { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
