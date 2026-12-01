@@ -254,6 +254,10 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .cartao-projeto.aberto .cartao-projeto-topo { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--borda); }
 .selos-do-projeto { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .selos-do-projeto .selo { margin-left: 0; }
+.editor-da-linha { display: grid; gap: 12px; padding: 14px 16px; background: var(--superficie-2); border-top: 1px solid var(--borda); }
+.editor-da-linha .campo-linha { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.seletor-de-material { display: grid; gap: 6px; }
+.linha-fora-da-compra td:nth-child(-n+3) { opacity: 0.55; text-decoration: line-through; }
 .comandos-do-projeto { padding: 12px 16px; justify-content: flex-start; flex-wrap: wrap; gap: 10px; align-items: center; }
 .revisar-do-projeto { border-top: 1px solid var(--borda); }
 
@@ -597,3 +601,4 @@ h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--t
 /* Cabeçalhos de tabela em caixa normal (a caixa alta gritava em toda tabela). */
 .tabela thead th, .grafico-tabela thead th { text-transform: none; letter-spacing: 0; font-size: 0.84rem; }
 .cartao > .barra-titulo:first-child { margin-top: 0; }
+.tabela th.acoes-linha { background: var(--superficie-2); }

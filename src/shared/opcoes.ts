@@ -67,3 +67,6 @@ export const NOME_CATEGORIA_MATERIAL: Record<CategoriaMaterial, string> = {
   led: 'Acessórios para LED',
   outros: 'Outros',
 };
+
+/** Ações do ajuste manual da lista de compras de um projeto. */
+export const ACOES_AJUSTE_COMPRA = ['quantidade', 'trocar', 'adicionar', 'remover'] as const;

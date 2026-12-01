@@ -4,7 +4,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
-import { carregarEntrada, conferirLista, ligarItem, montarCompras } from './compras';
+import { ajustarLista, carregarEntrada, conferirLista, desfazerAjuste, ligarItem, montarCompras } from './compras';
 import { iaConfigurada, redigirMensagem, sugerirLigacoesComStatus } from './compras-ia';
 import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
@@ -122,6 +122,18 @@ app.post('/api/compras/ligar', exigirPerfil('administrador', 'almoxarifado'), as
   const dados = await corpo(c);
   if (typeof dados.itemId !== 'string' || typeof dados.materialId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o item e o material.');
   await ligarItem(contexto(c), dados.itemId, dados.materialId);
+  return c.json({ ok: true });
+});
+
+app.post('/api/compras/ajustar/desfazer', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (typeof dados.ajusteId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o ajuste.');
+  await desfazerAjuste(contexto(c), dados.ajusteId);
+  return c.json({ ok: true });
+});
+
+app.post('/api/compras/ajustar', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  await ajustarLista(contexto(c), await corpo(c));
   return c.json({ ok: true });
 });
 

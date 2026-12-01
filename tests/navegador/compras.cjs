@@ -134,6 +134,52 @@ const R = String(Date.now()).slice(-6);
   );
   await foto(yuri, 'compras-03-revisao');
 
+  // 3d. Ajuste manual da lista do projeto (quantidade, adicionar, tirar da compra, voltar ao automático).
+  await abrir_(cartaoY);
+  const tabelaY = cartaoY.locator('table').first();
+  const linhaMdfY = tabelaY.locator('tr', { hasText: MDF }).first();
+  await linhaMdfY.getByRole('button', { name: 'Ajustar' }).click();
+  const editorY = cartaoY.locator('.editor-da-linha').first();
+  await editorY.getByLabel(/Quantidade a comprar/).first().fill('7');
+  await editorY.getByRole('button', { name: 'Salvar quantidade' }).click();
+  await linhaMdfY.getByText('ajustado à mão').waitFor({ timeout: 8000 }).then(
+    () => ok('a quantidade a comprar foi ajustada à mão'),
+    () => falha('o ajuste de quantidade não apareceu'),
+  );
+  const textoAjustado = await linhaMdfY.innerText();
+  /7 chapa/.test(textoAjustado) && /automático: \d+ chapa/.test(textoAjustado) ? ok('a linha mostra a quantidade ajustada e o automático para comparar') : falha('linha ajustada: ' + textoAjustado.replace(/\s+/g, ' '));
+  await cartaoY.getByText(/A lista mudou desde a revisão/).first().waitFor({ timeout: 8000 }).then(
+    () => ok('depois do ajuste, a revisão anterior deixa de valer'),
+    () => falha('a revisão continuou valendo depois do ajuste'),
+  );
+  // Adicionar um material que não veio do orçamento.
+  await cartaoY.getByRole('button', { name: 'Adicionar material' }).click();
+  await cartaoY.getByLabel('Buscar Material a adicionar', { exact: true }).fill(FERR);
+  await cartaoY.getByLabel('Material a adicionar', { exact: true }).selectOption({ index: 1 });
+  await cartaoY.getByLabel(/Quantidade a adicionar/).fill('5');
+  await cartaoY.getByRole('button', { name: 'Adicionar', exact: true }).click();
+  const linhaFerr = tabelaY.locator('tr', { hasText: FERR }).first();
+  await linhaFerr.getByText('adicionado à mão').waitFor({ timeout: 8000 }).then(
+    () => ok('um material novo foi adicionado à lista do projeto'),
+    () => falha('o material adicionado não apareceu'),
+  );
+  /5 un/.test(await linhaFerr.innerText()) ? ok('o material adicionado entra com a quantidade escolhida') : falha('quantidade do material adicionado');
+  // Material adicionado à mão: "Remover da lista" tira a linha; e "Tirar da compra" vale para o que veio do orçamento (testado no servidor).
+  await linhaFerr.getByRole('button', { name: 'Ajustar' }).click();
+  await cartaoY.locator('.editor-da-linha').first().getByRole('button', { name: 'Remover da lista' }).click();
+  await linhaFerr.waitFor({ state: 'detached', timeout: 8000 }).then(
+    () => ok('"Remover da lista" tira o material adicionado à mão'),
+    () => falha('o material adicionado continuou na lista'),
+  );
+  // Voltar ao automático.
+  await linhaMdfY.getByRole('button', { name: 'Ajustar' }).click();
+  await cartaoY.locator('.editor-da-linha').first().getByRole('button', { name: /Voltar ao automático/ }).click();
+  await linhaMdfY.getByText('ajustado à mão').waitFor({ state: 'detached', timeout: 8000 }).then(
+    () => ok('voltar ao automático tira o ajuste da linha'),
+    () => falha('a linha continuou ajustada'),
+  );
+  await foto(yuri, 'compras-05-ajuste');
+
   // 3c. Aba Reposição: só reposição de estoque mínimo, por fornecedor; MDF fica de fora.
   await yuri.getByRole('tab', { name: /^Reposição/ }).click();
   const cartaoRep = yuri.locator('.cartao', { has: yuri.getByRole('heading', { name: 'HD Ferragens' }) });

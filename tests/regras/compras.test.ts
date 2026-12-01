@@ -389,3 +389,88 @@ describe('reposição só do que não é comprado por demanda', () => {
     expect(l.reposicao).toEqual([]);
   });
 });
+
+describe('ajuste manual da lista do projeto', () => {
+  const ajuste = (extra: Record<string, unknown>) => ({ id: 'aj1', producaoId: 'p1', materialId: 'm1', acao: 'quantidade', materialNovoId: null, quantidade: null, ...extra }) as never;
+  // Projeto que precisa de 10 do m1, com 4 em estoque: o cálculo automático manda comprar 6.
+  const base = (ajustes: unknown[] = []) =>
+    entrada({
+      projetos: [projeto('p1'), projeto('p2', '2026-12-09')],
+      materiais: [material('m1', { custoUnitario: 10 }), material('m2', { nome: 'Outro material', custoUnitario: 5, fornecedor: 'Zeta' }), material('mc', { catalogo: true })],
+      itens: [item('i1', 'p1', 'm1', 10)],
+      saldos: new Map([['m1', 4], ['m2', 3]]),
+      ajustes: ajustes as never,
+    });
+  const linha = (l: ReturnType<typeof calcularCompras>, mat: string, proj = 'p1') => l.projetos.find((p) => p.producaoId === proj)!.linhas.find((x) => x.materialId === mat);
+
+  it('sem ajuste, nada muda: a linha traz o automático e nenhuma marca de ajuste', () => {
+    expect(linha(calcularCompras(base()), 'm1')).toMatchObject({ precisa: 10, doEstoque: 4, comprar: 6, comprarAutomatico: 6, ajuste: null });
+  });
+
+  it('quantidade: troca o "a comprar" pela quantidade escolhida e guarda o automático para comparar', () => {
+    const l = calcularCompras(base([ajuste({ acao: 'quantidade', quantidade: 8 })]));
+    expect(linha(l, 'm1')).toMatchObject({ precisa: 10, doEstoque: 4, comprar: 8, comprarAutomatico: 6, ajuste: { id: 'aj1', acao: 'quantidade' }, custoEstimado: 80 });
+    expect(l.projetos[0].custoEstimado).toBe(80);
+    expect(l.grupos[0].linhas[0]).toMatchObject({ materialId: 'm1', comprar: 8 }); // a compra por fornecedor também usa a quantidade escolhida
+  });
+
+  it('quantidade 0 é válida (não comprar nada) e tira o material da compra por fornecedor', () => {
+    const l = calcularCompras(base([ajuste({ acao: 'quantidade', quantidade: 0 })]));
+    expect(linha(l, 'm1')).toMatchObject({ comprar: 0, comprarAutomatico: 6 });
+    expect(l.grupos.flatMap((g) => g.linhas).some((x) => x.materialId === 'm1')).toBe(false);
+  });
+
+  it('remover: a linha continua visível, marcada, e nada é comprado', () => {
+    const l = calcularCompras(base([ajuste({ acao: 'remover' })]));
+    expect(linha(l, 'm1')).toMatchObject({ comprar: 0, comprarAutomatico: 6, ajuste: { acao: 'remover' }, custoEstimado: 0 });
+    expect(l.grupos).toEqual([]);
+  });
+
+  it('adicionar: material que não está no orçamento entra na lista do projeto com a quantidade a comprar', () => {
+    const l = calcularCompras(base([ajuste({ materialId: 'm2', acao: 'adicionar', quantidade: 7 })]));
+    expect(linha(l, 'm2')).toMatchObject({ nome: 'Outro material', precisa: 7, retirado: 0, saldo: 3, doEstoque: 0, comprar: 7, comprarAutomatico: 0, fornecedor: 'Zeta', ajuste: { acao: 'adicionar' }, custoEstimado: 35 });
+    expect(l.grupos.map((g) => g.fornecedor)).toContain('Zeta');
+  });
+
+  it('trocar: a necessidade do projeto passa para o outro material, com o abate do estoque dele', () => {
+    const l = calcularCompras(base([ajuste({ acao: 'trocar', materialNovoId: 'm2' })]));
+    expect(linha(l, 'm1')).toBeUndefined(); // o material trocado sai da lista
+    expect(linha(l, 'm2')).toMatchObject({ precisa: 10, saldo: 3, doEstoque: 3, comprar: 7, comprarAutomatico: 7, ajuste: { id: 'aj1', acao: 'trocar', deMaterial: { id: 'm1', nome: 'Material m1' } } });
+  });
+
+  it('trocar e depois ajustar a quantidade do novo material funcionam juntos', () => {
+    const l = calcularCompras(base([ajuste({ acao: 'trocar', materialNovoId: 'm2' }), ajuste({ id: 'aj2', materialId: 'm2', acao: 'quantidade', quantidade: 9 })]));
+    expect(linha(l, 'm2')).toMatchObject({ precisa: 10, comprar: 9, comprarAutomatico: 7 });
+  });
+
+  it('o ajuste vale só para o projeto dele, e a ordem de reserva do estoque não muda', () => {
+    const e = base([ajuste({ acao: 'quantidade', quantidade: 20 })]);
+    e.itens.push(item('i2', 'p2', 'm1', 3));
+    const l = calcularCompras(e);
+    expect(linha(l, 'm1', 'p1')).toMatchObject({ comprar: 20, doEstoque: 4 });
+    expect(linha(l, 'm1', 'p2')).toMatchObject({ precisa: 3, comprar: 3, ajuste: null }); // o estoque (4) já foi todo para o p1
+  });
+
+  it('ajuste que aponta para material de catálogo, inexistente ou de projeto fora da lista é ignorado, sem quebrar', () => {
+    const l = calcularCompras(base([
+      ajuste({ materialId: 'mc', acao: 'adicionar', quantidade: 2 }),
+      ajuste({ id: 'x2', materialId: 'nao-existe', acao: 'adicionar', quantidade: 2 }),
+      ajuste({ id: 'x3', producaoId: 'sumiu', acao: 'quantidade', quantidade: 2 }),
+      ajuste({ id: 'x4', acao: 'trocar', materialNovoId: 'mc' }),
+    ]));
+    expect(l.projetos[0].linhas.map((x) => x.materialId)).toEqual(['m1']);
+    expect(linha(l, 'm1')).toMatchObject({ comprar: 6, ajuste: null });
+  });
+
+  it('a assinatura muda com o ajuste (a revisão anterior deixa de valer)', () => {
+    const sem = calcularCompras(base()).projetos[0].assinatura;
+    expect(calcularCompras(base([ajuste({ acao: 'quantidade', quantidade: 8 })])).projetos[0].assinatura).not.toBe(sem);
+    expect(calcularCompras(base([ajuste({ acao: 'remover' })])).projetos[0].assinatura).not.toBe(sem);
+  });
+
+  it('a reposição do estoque mínimo e o semValores continuam como antes', () => {
+    const l = semValores(calcularCompras(base([ajuste({ acao: 'quantidade', quantidade: 8 })])));
+    expect(linha(l, 'm1')).toMatchObject({ comprar: 8, custoEstimado: null });
+    expect(l.projetos[0].custoEstimado).toBeNull();
+  });
+});

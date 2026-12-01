@@ -264,6 +264,19 @@ export const TABELAS = {
     },
   },
 
+  compras_ajustes: {
+    rotulo: 'Ajustes da lista de compras',
+    titulo: (x) => `Ajuste ${texto(x.acao)}`.trim(),
+    campos: {
+      producao_id: r('Projeto', 'producao', { obrigatorio: true }),
+      material_id: r('Material', 'materiais', { obrigatorio: true }),
+      acao: e('Ajuste', O.ACOES_AJUSTE_COMPRA, { obrigatorio: true }),
+      material_novo_id: r('Material no lugar', 'materiais'),
+      quantidade: n('Quantidade a comprar', { min: 0 }),
+      observacao: t('Observação'),
+    },
+  },
+
   despesas_extras: {
     rotulo: 'Despesas extras',
     titulo: (x) => texto(x.descricao) || 'Despesa extra',
