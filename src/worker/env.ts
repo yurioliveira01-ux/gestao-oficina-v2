@@ -21,6 +21,8 @@ export interface Env {
 
   /** Segredo (opcional): chave da API da Anthropic para a IA da lista de compras. Sem ela tudo funciona, só sem a IA. */
   ANTHROPIC_API_KEY?: string;
+  /** Workers AI da própria conta Cloudflare (binding AI, só na publicação): a IA que funciona sem chave externa. */
+  AI?: { run(modelo: string, entrada: unknown): Promise<unknown> };
 }
 
 export type Variaveis = { usuario: UsuarioAtual };

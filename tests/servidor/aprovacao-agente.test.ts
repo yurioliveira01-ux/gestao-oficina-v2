@@ -25,6 +25,7 @@ function interceptar(modo: 'ok' | 'erro500' | 'lixo', ligar: string[] = []) {
 afterEach(() => {
   vi.restoreAllMocks();
   delete (env as any).ANTHROPIC_API_KEY;
+  delete (env as any).AI;
 });
 const comChave = () => { (env as any).ANTHROPIC_API_KEY = 'chave-de-teste'; };
 
@@ -73,6 +74,22 @@ describe('o agente na aprovação', () => {
     expect(await cartoes(c.o.id)).toHaveLength(1);
     const { revisar } = (await chamar(YURI, 'GET', '/api/compras')).corpo;
     expect(revisar.map((r: any) => [r.itemId, r.sugestaoMaterialId]).sort()).toEqual([[c.itens[0].id, c.a.id], [c.itens[1].id, c.b.id]].sort());
+  });
+
+  it('com o Workers AI da conta (sem chave externa): a sugestão também fica guardada, sem ligar nada', async () => {
+    const c = await cenario();
+    interceptar('ok');
+    (env as any).AI = {
+      run: vi.fn(async (_modelo: string, entrada: any) => {
+        const itens = JSON.parse(entrada.messages[1].content).itens as { itemId: string }[];
+        return { response: JSON.stringify(itens.map((i, k) => ({ itemId: i.itemId, materialId: [c.a.id, c.b.id][k] }))) };
+      }),
+    };
+    await aprovar(c.o);
+    expect(await esperar(async () => (await sugerido(c.itens[0].id)).material_sugerido_id !== null)).toBe(true);
+    expect(await sugerido(c.itens[0].id)).toEqual({ material_id: null, material_sugerido_id: c.a.id });
+    expect(chamadas).toHaveLength(0);
+    expect(await cartoes(c.o.id)).toHaveLength(1);
   });
 
   it('sem chave: o cartão existe, nada é guardado e não há chamada de rede', async () => {

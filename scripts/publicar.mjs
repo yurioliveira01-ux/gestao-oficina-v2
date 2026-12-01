@@ -120,6 +120,8 @@ const config = JSON.parse(semComentarios);
 delete config.assets;
 delete config.$schema;
 config.main = 'entrada.js';
+// IA da lista de compras: o Workers AI da própria conta (sem chave). Só na publicação: no teste e no dev local não existe.
+config.ai = { binding: 'AI' };
 config.rules = [{ type: 'Data', globs: ['**/*.bin'], fallthrough: false }];
 for (const banco of config.d1_databases ?? []) banco.migrations_dir = '../../migrations';
 writeFileSync(join(saida, 'wrangler.json'), JSON.stringify(config, null, 2));

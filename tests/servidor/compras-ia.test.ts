@@ -25,7 +25,14 @@ const comChave = () => { (env as any).ANTHROPIC_API_KEY = 'chave-de-teste'; };
 afterEach(() => {
   vi.restoreAllMocks();
   delete (env as any).ANTHROPIC_API_KEY;
+  delete (env as any).AI;
 });
+/** O Workers AI da própria conta Cloudflare (binding AI): a IA que funciona sem chave externa. */
+function comWorkersAI(resposta: () => unknown) {
+  const chamadasAI: { modelo: string; entrada: any }[] = [];
+  (env as any).AI = { run: vi.fn(async (modelo: string, entrada: unknown) => (chamadasAI.push({ modelo, entrada }), resposta())) };
+  return chamadasAI;
+}
 
 async function criar(tabela: string, dados: Record<string, unknown>, email = YURI) {
   const r = await chamar(email, 'POST', `/api/t/${tabela}`, { dados });
@@ -172,5 +179,49 @@ describe('perfis', () => {
     expect((await sugerir(TAINA)).status).toBe(403);
     expect((await mensagem('Gasômetro', YURI)).status).toBe(200);
     expect((await mensagem('Gasômetro', TAINA)).status).toBe(403);
+  });
+});
+
+describe('Workers AI (sem chave externa)', () => {
+  it('sem chave da Anthropic, usa o binding AI: aceita só ligações válidas e não manda dados pessoais nem valores', async () => {
+    const c = await cenario();
+    interceptar(() => texto('[]'));
+    const ai = comWorkersAI(() => ({ response: JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }, { itemId: c.i2.id, materialId: c.catalogo.id }, { itemId: 'inventado', materialId: c.mdf.id }]) }));
+    expect((await chamar(YURI, 'GET', '/api/compras')).corpo.iaDisponivel).toBe(true);
+    const s = await sugerir();
+    expect(s.corpo.sugestoes).toEqual([{ itemId: c.i1.id, materialId: c.mdf.id }]);
+    const m = await mensagem('Gasômetro');
+    expect(m.status).toBe(200);
+    expect(chamadas).toHaveLength(0); // nada foi para a API da Anthropic
+    expect(ai.length).toBe(2);
+    for (const { entrada } of ai) {
+      const corpo = JSON.stringify(entrada);
+      for (const proibido of ['Marta', 'Albuquerque', 'Cozinha da Marta', 'custo', 'R$', '123.45']) expect(corpo, proibido).not.toContain(proibido);
+    }
+    const i = await env.DB.prepare('SELECT material_id, material_sugerido_id FROM orcamento_itens WHERE id = ?').bind(c.i1.id).first<any>();
+    expect(i).toEqual({ material_id: null, material_sugerido_id: null }); // a rota não grava nada
+  });
+
+  it('erro, resposta fora do formato ou texto com preço caem no modelo fixo', async () => {
+    await cenario();
+    for (const saida of [() => { throw new Error('modelo fora do ar'); }, () => ({ response: 'sem json' }), () => ({}), () => null]) {
+      comWorkersAI(saida);
+      expect((await sugerir()).corpo.sugestoes).toEqual([]);
+      const m = await mensagem('Gasômetro');
+      expect(m.status).toBe(200);
+      expect(m.corpo.porIA).toBe(m.corpo.texto === 'sem json');
+    }
+    comWorkersAI(() => ({ response: 'São 2 chapas por R$ 246,90.' }));
+    expect((await mensagem('Gasômetro')).corpo.porIA).toBe(false);
+  });
+
+  it('a chave da Anthropic, quando existe, tem prioridade sobre o Workers AI', async () => {
+    const c = await cenario();
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: c.i1.id, materialId: c.mdf.id }])));
+    const ai = comWorkersAI(() => ({ response: '[]' }));
+    expect((await sugerir()).corpo.sugestoes).toEqual([{ itemId: c.i1.id, materialId: c.mdf.id }]);
+    expect(ai).toHaveLength(0);
+    expect(chamadas).toHaveLength(1);
   });
 });

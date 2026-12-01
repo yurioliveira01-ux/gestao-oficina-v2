@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
 import { carregarEntrada, ligarItem, montarCompras } from './compras';
-import { redigirMensagem, sugerirLigacoes } from './compras-ia';
+import { iaConfigurada, redigirMensagem, sugerirLigacoes } from './compras-ia';
 import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
@@ -113,7 +113,7 @@ app.get('/api/compras', exigirPerfil('administrador', 'almoxarifado'), async (c)
   const resposta: RespostaCompras = {
     ...(ctx.usuario.perfil === 'almoxarifado' ? semValores(lista) : lista),
     geradoEm: new Date().toISOString(),
-    iaDisponivel: Boolean(c.env.ANTHROPIC_API_KEY),
+    iaDisponivel: iaConfigurada(c.env),
   };
   return c.json(resposta);
 });

@@ -14,6 +14,11 @@ import { alterar, type Contexto } from './registros';
 export const MODELO_IA = 'claude-sonnet-5-5';
 export const LIMITE_DE_ITENS = 50;
 const URL_IA = 'https://api.anthropic.com/v1/messages';
+/** Modelo do Workers AI usado quando não há chave da Anthropic. */
+export const MODELO_WORKERS_AI = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+/** Há alguma IA configurada? (chave da Anthropic ou o Workers AI da conta). */
+export const iaConfigurada = (env: Env) => Boolean(env.ANTHROPIC_API_KEY || env.AI);
 
 export interface Sugestao {
   itemId: string;
@@ -34,7 +39,7 @@ const INSTRUCAO_MENSAGEM =
 
 /** Faz o pedido à API e devolve o texto da resposta, ou null em qualquer falha. */
 async function perguntar(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<string | null> {
-  if (!env.ANTHROPIC_API_KEY) return null;
+  if (!env.ANTHROPIC_API_KEY) return perguntarWorkersAI(env, instrucao, conteudo, maxTokens);
   try {
     const resposta = await fetch(URL_IA, {
       method: 'POST',
@@ -52,6 +57,23 @@ async function perguntar(env: Env, instrucao: string, conteudo: unknown, maxToke
   }
 }
 
+/** Sem chave da Anthropic: usa o Workers AI da conta (sem chave, sem sair da Cloudflare). Qualquer falha vira null. */
+async function perguntarWorkersAI(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<string | null> {
+  if (!env.AI) return null;
+  try {
+    const saida = (await Promise.race([
+      env.AI.run(MODELO_WORKERS_AI, { messages: [{ role: 'system', content: instrucao }, { role: 'user', content: JSON.stringify(conteudo) }], max_tokens: maxTokens }),
+      new Promise((_, rejeitar) => setTimeout(() => rejeitar(new Error('o Workers AI não respondeu a tempo')), 20_000)),
+    ])) as { response?: unknown } | null;
+    const resposta = saida?.response;
+    const texto = typeof resposta === 'string' ? resposta : resposta == null ? '' : JSON.stringify(resposta);
+    return texto.trim() || null;
+  } catch (e) {
+    console.error('Workers AI da lista de compras', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
 /** Sugere o material de cada item. Devolve só pares válidos: item enviado e material da lista enviada. */
 export async function sugerirLigacoes(
   env: Env,
@@ -59,7 +81,7 @@ export async function sugerirLigacoes(
   materiais: { id: string; nome: string; unidade: string }[],
 ): Promise<Sugestao[]> {
   const enviados = itens.filter((i) => i.motivo === 'sem_cadastro').slice(0, LIMITE_DE_ITENS);
-  if (!env.ANTHROPIC_API_KEY || enviados.length === 0 || materiais.length === 0) return [];
+  if (!iaConfigurada(env) || enviados.length === 0 || materiais.length === 0) return [];
   const texto = await perguntar(
     env,
     INSTRUCAO_LIGACAO,
@@ -112,7 +134,7 @@ export async function redigirMensagem(env: Env, fornecedor: string | null, linha
  */
 export async function prepararSugestoes(ctx: Contexto, orcamentoId: string): Promise<number> {
   try {
-    if (!ctx.env.ANTHROPIC_API_KEY) return 0;
+    if (!iaConfigurada(ctx.env)) return 0;
     const db = ctx.env.DB;
     const { results } = await db
       .prepare(
