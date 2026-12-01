@@ -106,7 +106,7 @@ describe('o que não entra nas contas', () => {
 });
 
 describe('saída agrupada', () => {
-  it('fornecedores em ordem pt-BR, sem fornecedor por último; linhas por nome; linha zerada some', () => {
+  it('fornecedores em ordem pt-BR (sem fornecedor no cadastro = Mercado Livre); linhas por nome; linha zerada some', () => {
     const l = calcularCompras(entrada({
       projetos: [projeto('p1')],
       materiais: [
@@ -116,9 +116,10 @@ describe('saída agrupada', () => {
       itens: ['a', 'b', 'c', 'd', 'e'].map((m, i) => item(`i${i}`, 'p1', m, 1)),
       saldos: new Map([['e', 10]]),
     }));
-    expect(l.grupos.map((g) => g.fornecedor)).toEqual(['Ágata', 'Zeta', null]);
+    expect(l.grupos.map((g) => g.fornecedor)).toEqual(['Ágata', 'Mercado Livre', 'Zeta']);
     expect(l.grupos[0].linhas.map((x) => x.nome)).toEqual(['Barra', 'Fita']);
-    expect(l.grupos[1].linhas.map((x) => x.nome)).toEqual(['Cola']);
+    expect(l.grupos[1].linhas.map((x) => x.nome)).toEqual(['Dobradiça']);
+    expect(l.grupos[2].linhas.map((x) => x.nome)).toEqual(['Cola']);
   });
 
   it('custo estimado = (comprar + reposição) × custo; nulo sem custo; semValores zera só ele', () => {
@@ -209,7 +210,7 @@ describe('lista de cada projeto', () => {
       itens: [item('i1', 'p1', 'm1', 4)], saldos: new Map([['m1', 6], ['m2', 1]]),
     }));
     expect(proj(l, 'p1').linhas[0].comprar).toBe(0); // o projeto não leva a reposição
-    expect(l.reposicao).toMatchObject([{ materialId: 'm1', reposicao: 3, fornecedor: 'Gasômetro' }, { materialId: 'm2', reposicao: 3, fornecedor: null }]);
+    expect(l.reposicao).toMatchObject([{ materialId: 'm1', reposicao: 3, fornecedor: 'Gasômetro' }, { materialId: 'm2', reposicao: 3, fornecedor: 'Mercado Livre' }]);
   });
 
   it('o saldo mostrado é o do estoque de agora: nunca negativo, para o usuário validar', () => {
@@ -302,14 +303,16 @@ describe('fornecedor pela regra da oficina', () => {
     expect(g('ferragens')).toEqual({ fornecedor: 'HD Ferragens', grupo: 'ferragens' });
     expect(g('puxadores')).toEqual({ fornecedor: 'Italyline', grupo: 'puxadores' });
     expect(g('led')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'led' });
-    expect(g('outros')).toEqual({ fornecedor: 'JKV', grupo: 'outros' });
+    expect(g('outros')).toEqual({ fornecedor: 'JKV', grupo: 'outros' }); // com fornecedor no cadastro, mantém
+    expect(g('outros', { fornecedor: null })).toEqual({ fornecedor: 'Mercado Livre', grupo: 'outros' }); // sem fornecedor, Mercado Livre
+    expect(g('outros', { fornecedor: '   ' })).toEqual({ fornecedor: 'Mercado Livre', grupo: 'outros' });
     // sem categoria no cadastro, vale o palpite
     expect(fornecedorDeCompra({ nome: 'Fita de LED', tipo: 'insumos', categoria: null } as never).grupo).toBe('led');
   });
 
-  it('o resto mantém o fornecedor do cadastro, e continua sem fornecedor se não houver', () => {
+  it('o resto mantém o fornecedor do cadastro e, se não houver, vai para o Mercado Livre', () => {
     expect(f('Cola PVA', 'cola_adesivo', 'Casa do Marceneiro')).toEqual({ fornecedor: 'Casa do Marceneiro', grupo: 'outros' });
-    expect(f('Parafuso 4x40', 'insumos')).toEqual({ fornecedor: null, grupo: 'outros' });
+    expect(f('Parafuso 4x40', 'insumos')).toEqual({ fornecedor: 'Mercado Livre', grupo: 'outros' }); // outros sem fornecedor: Mercado Livre
     expect(f('Cola', null, '  Rimad ').fornecedor).toBe('Rimad');
   });
 
@@ -328,11 +331,11 @@ describe('fornecedor pela regra da oficina', () => {
     expect(l.projetos[0].linhas.map((x) => [x.nome, x.fornecedor, x.grupo])).toEqual([
       ['Dobradiça curva', 'HD Ferragens', 'ferragens'],
       ['Puxador IL808-030', 'Italyline', 'puxadores'],
+      ['Cola', 'Mercado Livre', 'outros'],
       ['Fita de LED', 'Mercado Livre', 'led'],
-      ['Cola', null, 'outros'],
       ['MDF Branco 18 mm', null, 'mdf'],
     ]);
-    expect(l.grupos.map((g) => [g.fornecedor, g.categoria ?? null])).toEqual([['HD Ferragens', null], ['Italyline', null], ['Mercado Livre', null], [null, null], [null, 'mdf']]);
+    expect(l.grupos.map((g) => [g.fornecedor, g.categoria ?? null])).toEqual([['HD Ferragens', null], ['Italyline', null], ['Mercado Livre', null], [null, 'mdf']]);
   });
 });
 
