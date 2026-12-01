@@ -5,7 +5,7 @@ import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
 import { carregarEntrada, ligarItem, montarCompras } from './compras';
-import { iaConfigurada, redigirMensagem, sugerirLigacoes } from './compras-ia';
+import { iaConfigurada, redigirMensagem, sugerirLigacoesComStatus } from './compras-ia';
 import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
 import { alterar, apagar, criar, excluir, gravarJunto, listarComoTexto, nomeTabela, obter, restaurar, ultimaSeq, type Contexto } from './registros';
@@ -130,7 +130,7 @@ app.post('/api/compras/sugestoes', exigirPerfil('administrador', 'almoxarifado')
   const entrada = await carregarEntrada(contexto(c));
   const { revisar } = calcularCompras(entrada);
   const comuns = entrada.materiais.filter((m) => !m.catalogo);
-  return c.json({ sugestoes: await sugerirLigacoes(c.env, revisar, comuns) });
+  return c.json(await sugerirLigacoesComStatus(c.env, revisar, comuns));
 });
 
 // As linhas vêm do servidor, nunca do pedido.

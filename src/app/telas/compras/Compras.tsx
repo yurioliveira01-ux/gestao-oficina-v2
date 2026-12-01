@@ -144,9 +144,11 @@ function Revisar({ itens, iaDisponivel, aoLigar }: { itens: ItemRevisar[]; iaDis
     setErro(null);
     setAviso(null);
     try {
-      const r = await api<{ sugestoes: { itemId: string; materialId: string }[] }>('POST', '/api/compras/sugestoes', {});
+      const r = await api<{ sugestoes: { itemId: string; materialId: string }[]; status: 'ok' | 'sem_ia' | 'falhou'; motivo?: string }>('POST', '/api/compras/sugestoes', {});
       setSugeridasAgora(Object.fromEntries(r.sugestoes.map((s) => [s.itemId, s.materialId])));
-      setAviso(r.sugestoes.length ? `${r.sugestoes.length} sugestão(ões) da IA. Confira cada uma antes de confirmar.` : 'A IA não encontrou ligações seguras. Escolha o material à mão.');
+      if (r.status === 'falhou') setErro(`A IA não respondeu agora (${r.motivo ?? 'erro'}). Escolha o material à mão ou tente de novo em instantes.`);
+      else if (r.status === 'sem_ia') setErro('A IA está desligada neste sistema. Escolha o material à mão.');
+      else setAviso(r.sugestoes.length ? `${r.sugestoes.length} sugestão(ões) da IA. Confira cada uma antes de confirmar.` : 'A IA respondeu, mas não achou nenhum material parecido o bastante. Escolha à mão.');
     } catch (e) {
       setErro(mensagemDeErro(e));
     } finally {
