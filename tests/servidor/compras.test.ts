@@ -137,3 +137,34 @@ describe('GET /api/compras', () => {
     expect(todas((await compras()).corpo)).toHaveLength(0);
   });
 });
+
+describe('GET /api/compras por projeto', () => {
+  it('cada projeto leva só o que é dele; o estoque abate na ordem do término previsto', async () => {
+    const mdf = await material();
+    await entrada(mdf, 8);
+    const a = await projeto('Aprovado', 'Projeto executivo', 'Projeto A');
+    const b = await projeto('Aprovado', 'Compra de materiais', 'Projeto B');
+    await env.DB.prepare("UPDATE producao SET termino_previsto = '2026-12-05' WHERE id = ?").bind(a.p.id).run();
+    await env.DB.prepare("UPDATE producao SET termino_previsto = '2026-12-20' WHERE id = ?").bind(b.p.id).run();
+    await itemDe(a.o, await ambiente(a.o, 'A', true), mdf, 6);
+    await itemDe(b.o, await ambiente(b.o, 'B', true), mdf, 6);
+    const { projetos } = (await compras()).corpo;
+    expect(projetos.map((p: any) => p.nome)).toEqual(['Projeto A', 'Projeto B']);
+    expect(projetos[0].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 6, comprar: 0 }]);
+    expect(projetos[1].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 2, comprar: 4, custoEstimado: 400 }]);
+    expect(projetos[1].custoEstimado).toBe(400);
+  });
+
+  it('o almoxarifado recebe as listas dos projetos sem nenhum valor', async () => {
+    const mdf = await material({ estoque_minimo: 2 });
+    const { o } = await projeto();
+    await itemDe(o, await ambiente(o, 'A', true), mdf, 6);
+    const almox = await compras(MATHEUS);
+    expect(almox.corpo.projetos[0].linhas[0].custoEstimado).toBeNull();
+    expect(almox.corpo.projetos[0].custoEstimado).toBeNull();
+    expect(almox.corpo.reposicao.every((r: any) => r.custoEstimado === null)).toBe(true);
+    const bruto = JSON.stringify(almox.corpo).replaceAll('custoEstimado', '');
+    expect(bruto.toLowerCase()).not.toContain('custo');
+    expect(bruto).not.toContain('R$');
+  });
+});

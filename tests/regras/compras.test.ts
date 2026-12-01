@@ -1,6 +1,6 @@
 // Regras da lista de compras: contas por código, sem banco.
 import { describe, expect, it } from 'vitest';
-import { calcularCompras, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
+import { calcularCompras, candidatos, mensagemFixa, semValores, type EntradaCompras, type ItemEntrada, type MaterialEntrada, type ProjetoEntrada } from '../../src/regras/compras';
 
 const projeto = (id: string, ordem = '2026-12-01', nome = `Projeto ${id}`): ProjetoEntrada => ({ producaoId: id, orcamentoId: `o-${id}`, nome, etapa: 'Projeto executivo', ordem });
 const material = (id: string, extra: Partial<MaterialEntrada> = {}): MaterialEntrada => ({
@@ -152,5 +152,110 @@ describe('mensagem fixa ao fornecedor', () => {
     expect(texto).not.toContain('Cozinha da Maria');
     expect(texto.toLowerCase()).toContain('prazo');
     expect(texto.toLowerCase()).toContain('preço');
+  });
+});
+
+describe('lista de cada projeto', () => {
+  const proj = (l: ReturnType<typeof calcularCompras>, id: string) => l.projetos.find((p) => p.producaoId === id)!;
+
+  it('cada projeto tem a sua lista, com o abate do estoque na ordem de reserva', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('pB', '2026-12-20'), projeto('pA', '2026-12-05')],
+      materiais: [material('m1')],
+      itens: [item('iB', 'pB', 'm1', 6), item('iA', 'pA', 'm1', 6)],
+      saldos: new Map([['m1', 8]]),
+    }));
+    expect(proj(l, 'pA').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, saldo: 8, doEstoque: 6, comprar: 0 }]);
+    expect(proj(l, 'pB').linhas).toMatchObject([{ materialId: 'm1', precisa: 6, retirado: 0, saldo: 8, doEstoque: 2, comprar: 4 }]);
+    expect(l.projetos.map((p) => p.producaoId)).toEqual(['pA', 'pB']); // na ordem de reserva
+  });
+
+  it('mostra o que já saiu do estoque para o projeto: precisa − retirado = do estoque + comprar', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 10, { perda: 10 })],
+      saldos: new Map([['m1', 3]]), retirado: new Map([['p1|m1', 4]]),
+    }));
+    expect(proj(l, 'p1').linhas[0]).toMatchObject({ precisa: 11, retirado: 4, saldo: 3, doEstoque: 3, comprar: 4, fornecedor: 'Gasômetro', nome: 'Material m1', unidade: 'chapa' });
+  });
+
+  it('o material totalmente coberto pelo estoque continua na lista do projeto, com comprar 0', () => {
+    const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 2)], saldos: new Map([['m1', 50]]) }));
+    expect(proj(l, 'p1').linhas).toMatchObject([{ precisa: 2, saldo: 50, doEstoque: 2, comprar: 0 }]);
+    expect(l.grupos).toHaveLength(0); // e a compra geral não tem nada a comprar
+  });
+
+  it('projeto sem item ligado aparece com a lista vazia; o custo do projeto soma só o que falta comprar', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('vazio', '2026-12-01'), projeto('p1', '2026-12-02')],
+      materiais: [material('m1', { custoUnitario: 10 })], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', 2]]),
+    }));
+    expect(proj(l, 'vazio').linhas).toEqual([]);
+    expect(proj(l, 'p1').custoEstimado).toBe(30); // faltam 3 × R$ 10
+  });
+
+  it('linhas do projeto saem por fornecedor (sem fornecedor por último) e depois por nome', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [material('a', { nome: 'Zebra', fornecedor: 'Beta' }), material('b', { nome: 'Alfa', fornecedor: null }), material('c', { nome: 'Cola', fornecedor: 'Alfa Ltda' }), material('d', { nome: 'Aba', fornecedor: 'Beta' })],
+      itens: ['a', 'b', 'c', 'd'].map((m, i) => item(`i${i}`, 'p1', m, 1)),
+    }));
+    expect(proj(l, 'p1').linhas.map((x) => x.nome)).toEqual(['Cola', 'Aba', 'Zebra', 'Alfa']);
+  });
+
+  it('a reposição do estoque mínimo fica separada dos projetos', () => {
+    const l = calcularCompras(entrada({
+      projetos: [projeto('p1')],
+      materiais: [material('m1', { estoqueMinimo: 5 }), material('m2', { nome: 'Fita', unidade: 'm', estoqueMinimo: 4, fornecedor: null })],
+      itens: [item('i1', 'p1', 'm1', 4)], saldos: new Map([['m1', 6], ['m2', 1]]),
+    }));
+    expect(proj(l, 'p1').linhas[0].comprar).toBe(0); // o projeto não leva a reposição
+    expect(l.reposicao).toMatchObject([{ materialId: 'm1', reposicao: 3, fornecedor: 'Gasômetro' }, { materialId: 'm2', reposicao: 3, fornecedor: null }]);
+  });
+
+  it('o saldo mostrado é o do estoque de agora: nunca negativo, para o usuário validar', () => {
+    const l = calcularCompras(entrada({ projetos: [projeto('p1')], materiais: [material('m1')], itens: [item('i1', 'p1', 'm1', 5)], saldos: new Map([['m1', -3]]) }));
+    expect(proj(l, 'p1').linhas[0]).toMatchObject({ saldo: 0, doEstoque: 0, comprar: 5 });
+  });
+
+  it('semValores zera o custo também nos projetos e na reposição', () => {
+    const l = semValores(calcularCompras(entrada({
+      projetos: [projeto('p1')], materiais: [material('m1', { estoqueMinimo: 9 })], itens: [item('i1', 'p1', 'm1', 3)],
+    })));
+    expect(proj(l, 'p1').custoEstimado).toBeNull();
+    expect(proj(l, 'p1').linhas.every((x) => x.custoEstimado === null)).toBe(true);
+    expect(l.reposicao.every((x) => x.custoEstimado === null)).toBe(true);
+  });
+});
+
+describe('candidatos para a IA', () => {
+  const lista = [
+    { id: 'm1', nome: 'MDF Branco 18 mm 2.750 x 1.850 mm', unidade: 'chapa' },
+    { id: 'm2', nome: 'MDF Preto 15 mm', unidade: 'chapa' },
+    { id: 'm3', nome: 'Dobradiça curva 35 mm', unidade: 'un' },
+    ...Array.from({ length: 300 }, (_, i) => ({ id: `p${i}`, nome: `Parafuso ${i} cabeça chata`, unidade: 'un' })),
+  ];
+  const item = (nome: string, unidade = 'chapa') => ({ itemId: 'i', nome, unidade });
+
+  it('traz só os materiais parecidos com o item, em vez de todos', () => {
+    const r = candidatos([item('chapa branca 18')], lista);
+    expect(r.map((m) => m.id)).toContain('m1');
+    expect(r.length).toBeLessThan(40);
+    expect(r.some((m) => m.id.startsWith('p'))).toBe(false);
+  });
+
+  it('ignora acento, maiúscula e plural', () => {
+    expect(candidatos([item('dobradicas 35', 'un')], lista).map((m) => m.id)).toContain('m3');
+    expect(candidatos([item('DOBRADIÇA CURVA', 'un')], lista).map((m) => m.id)).toContain('m3');
+  });
+
+  it('respeita o limite por item e o total, e não repete material', () => {
+    const itens = Array.from({ length: 10 }, (_, i) => ({ itemId: `i${i}`, nome: 'parafuso cabeça chata', unidade: 'un' }));
+    const r = candidatos(itens, lista, 5, 12);
+    expect(r.length).toBeLessThanOrEqual(12);
+    expect(new Set(r.map((m) => m.id)).size).toBe(r.length);
+  });
+
+  it('item sem nenhuma palavra em comum não leva material nenhum', () => {
+    expect(candidatos([item('xyzzy qwerty')], lista)).toEqual([]);
   });
 });
