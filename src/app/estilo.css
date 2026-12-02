@@ -246,6 +246,8 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .abas button { padding: 10px 14px; background: none; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: var(--texto-suave); white-space: nowrap; font-weight: 500; cursor: pointer; box-shadow: none; }
 .abas button[aria-selected='true'] { color: var(--acento-forte); border-color: var(--acento-forte); }
 .cartao-projeto, .revisar-do-projeto { margin-bottom: 14px; }
+.barra-etapa { display: block; height: 6px; border-radius: 3px; background: var(--borda); margin-top: 6px; min-width: 90px; overflow: hidden; }
+.barra-etapa > span { display: block; height: 100%; background: var(--acento-forte); }
 .grade-projetos { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
 .grade-projetos .cartao-projeto { margin-bottom: 0; }
 .grade-projetos .cartao-projeto.aberto { grid-column: 1 / -1; }
