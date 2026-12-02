@@ -36,6 +36,35 @@ export function conferenciasDoSaldo(db: D1Database, acao: Acao, atual: Registro 
   return comandos;
 }
 
+const ehRetorno = (v: unknown) => v === true || v === 1;
+
+/**
+ * Retorno ao estoque: entrada de material que voltou de um projeto (ou do uso geral). Guarda de onde voltou e quem devolveu,
+ * não tem nota nem fornecedor, e o custo é o cadastrado. De um projeto, só volta o que saiu para ele (descontando o que já voltou).
+ */
+async function conferirRetorno(ctx: Contexto, acao: Acao, atual: Registro | null, dados: Record<string, unknown>, r: Record<string, unknown>, custoCadastrado: number | null) {
+  dados.retorno = true;
+  dados.fornecedor = null;
+  dados.nota_numero = null;
+  dados.destino = null;
+  if (acao === 'criar' && dados.custo_unitario == null) dados.custo_unitario = custoCadastrado ?? null;
+  if (r.integrante_id && ('integrante_id' in dados || 'equipe_id' in dados || !r.equipe_id)) {
+    const integrante = await ctx.env.DB.prepare('SELECT equipe_id FROM integrantes WHERE id = ?').bind(r.integrante_id).first<{ equipe_id: string }>();
+    if (!integrante) throw new ErroApi(422, 'campo_invalido', 'Integrante não encontrado.', { campo: 'integrante_id' });
+    if (!dados.equipe_id) dados.equipe_id = integrante.equipe_id;
+    else if (dados.equipe_id !== integrante.equipe_id) throw new ErroApi(422, 'campo_invalido', 'Quem devolveu não é da equipe escolhida.', { campo: 'integrante_id' });
+  }
+  if (!r.producao_id) return; // retorno de uso geral: sem limite
+  const projeto = await ctx.env.DB.prepare('SELECT id FROM producao WHERE id = ? AND excluido_em IS NULL').bind(r.producao_id).first();
+  if (!projeto) throw new ErroApi(422, 'campo_invalido', 'Projeto não encontrado na produção.', { campo: 'producao_id' });
+  const soma = async (filtro: string, ...extra: unknown[]) =>
+    (await ctx.env.DB.prepare(`SELECT COALESCE(SUM(quantidade), 0) AS n FROM movimentacoes WHERE excluido_em IS NULL AND material_id = ? AND producao_id = ? AND ${filtro}`).bind(r.material_id, r.producao_id, ...extra).first<{ n: number }>())!.n;
+  const saiu = await soma("sentido = 'saida' AND destino = 'projeto'");
+  const voltou = await soma("sentido = 'entrada' AND retorno = 1 AND id <> ?", atual?.id ?? '');
+  if (Number(r.quantidade) + voltou > saiu + FOLGA)
+    throw new ErroApi(422, 'campo_invalido', `Não dá para devolver mais do que saiu para este projeto: saiu ${formatarQuantidade(saiu)}, já voltou ${formatarQuantidade(voltou)}.`, { campo: 'quantidade' });
+}
+
 registrarGancho('movimentacoes', {
   async antes(ctx, acao, atual, dados) {
     if (acao === 'apagar') return;
@@ -73,9 +102,11 @@ registrarGancho('movimentacoes', {
           throw new ErroApi(422, 'campo_invalido', 'Informe a equipe que retirou o material.', { campo: 'equipe_id' });
         // O custo da saída é o custo cadastrado do material (o almoxarifado não vê nem informa valores).
         if (acao === 'criar' && dados.custo_unitario == null) dados.custo_unitario = material.custo_unitario ?? null;
-      } else if (acao === 'criar' || 'sentido' in dados) {
-        // Entrada: não tem quem retirou nem destino.
-        for (const campo of ['integrante_id', 'equipe_id', 'destino', 'producao_id']) if (acao === 'criar' || r[campo] != null) dados[campo] = null;
+        // Uma saída nunca é retorno.
+        if (acao === 'criar' || r.retorno != null) dados.retorno = null;
+      } else if (acao === 'criar' || 'sentido' in dados || 'retorno' in dados || ehRetorno(r.retorno)) {
+        if (ehRetorno(r.retorno)) await conferirRetorno(ctx, acao, atual, dados, r, material.custo_unitario);
+        else for (const campo of ['integrante_id', 'equipe_id', 'destino', 'producao_id', 'retorno']) if (acao === 'criar' || r[campo] != null) dados[campo] = null; // entrada: não tem quem retirou, destino nem retorno
       }
     }
     // Conferência amigável (com o saldo na mensagem). A garantia é a conferência dentro da transação.

@@ -221,6 +221,9 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
                               <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: m.id })}>
                                 Saída
                               </button>
+                              <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'retorno', material: m.id })}>
+                                Retorno
+                              </button>
                             </>
                           )}
                           {pode.gravar && (
@@ -376,6 +379,9 @@ function FichaMaterial({ material, estoque }: { material: Registro; estoque: Dad
               </button>
               <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: material.id })}>
                 Registrar saída
+              </button>
+              <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'retorno', material: material.id })}>
+                Registrar retorno
               </button>
             </>
           )}
