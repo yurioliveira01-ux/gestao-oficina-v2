@@ -5,6 +5,7 @@ import { CampoAuto, mensagemDeErro } from '../../componentes/Formulario';
 import { data, reais } from '../../formato';
 import { hojeEmSaoPaulo, calendario } from '../../../regras';
 import { normalizeName } from '../../../regras/nucleo/precificacao';
+import { datasDaAprovacao, validarDataDaAprovacao } from '../../../regras/aprovacao';
 import { deliveryDate, validDeliveryDays } from '../../../regras/nucleo/prazos';
 import { approvedQuoteSale } from '../../../regras/nucleo/custos';
 import { condicoesDePagamento } from '../../../regras/orcamento';
@@ -30,6 +31,9 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
   const marcados = new Set(o.ambientes.filter((a) => (mudancas.has(a.id) ? mudancas.get(a.id) : Boolean(a.aprovado))).map((a) => a.id));
   const [aviso, setAviso] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // Data da aprovação: a dos ambientes que serão aprovados agora (começa em hoje, mas dá para informar um dia passado) e as correções de datas já gravadas.
+  const [dataNova, setDataNova] = useState(() => (!salas.length && r.data_aprovacao ? String(r.data_aprovacao) : hojeEmSaoPaulo()));
+  const [corrigidas, setCorrigidas] = useState<Map<string, string>>(() => new Map());
   const situacao = situacaoMostrada(o);
   const temAprovacao = o.ambientes.some((a) => a.aprovado);
   const cal = calendario(feriados.lista as never);
@@ -47,11 +51,25 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
     setOcupado(false);
   }
 
-  /** Mesma regra do v84: aprova os ambientes marcados, com a data de hoje e o valor de cada um. */
+  /** Aprova os ambientes marcados, com a data da aprovação informada (padrão: hoje) e o valor de cada um. */
   const salvarAprovacao = () =>
     executar(async () => {
       const hoje = hojeEmSaoPaulo();
       const escolhidos = o.ambientes.filter((a) => marcados.has(a.id));
+      if (escolhidos.some((a) => !a.aprovado)) {
+        const erro = validarDataDaAprovacao(dataNova, hoje);
+        if (erro) throw new Error(erro);
+      }
+      for (const [, d] of corrigidas) {
+        const erro = validarDataDaAprovacao(d, hoje);
+        if (erro) throw new Error(erro);
+      }
+      const { porAmbiente, cabecalho } = datasDaAprovacao(
+        o.ambientes.map((a) => ({ id: a.id, aprovado: Boolean(a.aprovado), data: (a.data_aprovacao as string | null) || null })),
+        marcados,
+        dataNova,
+        corrigidas,
+      );
       if (!escolhidos.length && !temAprovacao) throw new Error('Marque ao menos um ambiente para aprovar.');
       if (escolhidos.length && !validDeliveryDays(r.prazo_dias_uteis)) throw new Error('Preencha o prazo de entrega em dias úteis antes de aprovar.');
       const vendaDe = (a: (typeof o.ambientes)[number]) => salas.find((s) => s.key === normalizeName(a.nome))?.sale;
@@ -59,10 +77,11 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
       const operacoes: Parameters<typeof dados.gravarJunto>[0] = [];
       for (const a of o.ambientes) {
         const marcar = marcados.has(a.id);
-        if (marcar && !a.aprovado) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { aprovado: true, data_aprovacao: hoje, venda_aprovada: vendaDe(a) } });
+        if (marcar && !a.aprovado) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { aprovado: true, data_aprovacao: porAmbiente.get(a.id), venda_aprovada: vendaDe(a) } });
+        // Ambiente que já estava aprovado e teve a data corrigida (ou preenchida, nos projetos do sistema antigo).
+        if (marcar && a.aprovado && porAmbiente.get(a.id) !== ((a.data_aprovacao as string | null) || null)) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { data_aprovacao: porAmbiente.get(a.id) ?? null } });
         if (!marcar && a.aprovado) operacoes.push({ acao: 'alterar', tabela: 'orcamento_ambientes', registro: a, dados: { aprovado: false, data_aprovacao: null, venda_aprovada: null } });
       }
-      const datas = [...o.ambientes.filter((a) => marcados.has(a.id) && a.aprovado).map((a) => String(a.data_aprovacao)), ...(escolhidos.some((a) => !a.aprovado) ? [hoje] : [])].sort();
       const todos = escolhidos.length === salas.length;
       const antes = ['Rascunho', 'Enviado', 'Recusado'].includes(String(r.situacao)) ? String(r.situacao) : 'Enviado';
       operacoes.push({
@@ -72,13 +91,14 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
         dados: {
           situacao: !escolhidos.length ? String(r.situacao_antes_aprovacao_parcial ?? 'Enviado') : todos ? 'Aprovado' : 'Parcialmente aprovado',
           situacao_antes_aprovacao_parcial: !temAprovacao && escolhidos.length ? antes : r.situacao_antes_aprovacao_parcial,
-          data_aprovacao: escolhidos.length ? datas[0] : null,
+          data_aprovacao: escolhidos.length ? cabecalho : null,
           venda_aprovada: null,
         },
       });
       // Ambientes e cabeçalho juntos: ou tudo é gravado, ou nada (antes, uma falha no meio deixava meio aprovado).
       await dados.gravarJunto(operacoes);
       setMudancas(new Map());
+      setCorrigidas(new Map());
       setAviso(escolhidos.length ? (todos ? 'Orçamento aprovado.' : 'Aprovação parcial salva.') : 'Aprovação desfeita.');
     });
 
@@ -86,10 +106,21 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
   const aprovarInteiro = () =>
     executar(async () => {
       if (!validDeliveryDays(r.prazo_dias_uteis)) throw new Error('Preencha o prazo de entrega em dias úteis antes de aprovar.');
+      const erroData = validarDataDaAprovacao(dataNova, hojeEmSaoPaulo());
+      if (erroData) throw new Error(erroData);
       const venda = [q.error ? undefined : q.sale, r.ultima_venda_proposta as number | undefined].find((x) => Number.isFinite(x));
       if (venda === undefined) throw new Error('Calcule o valor de venda antes de aprovar. ' + (q.error ?? ''));
-      await dados.alterar('orcamentos', r, { situacao: 'Aprovado', data_aprovacao: r.data_aprovacao ?? hojeEmSaoPaulo(), venda_aprovada: venda });
+      await dados.alterar('orcamentos', r, { situacao: 'Aprovado', data_aprovacao: dataNova, venda_aprovada: venda });
       setAviso('Orçamento aprovado.');
+    });
+
+  /** Orçamento já aprovado sem ambientes: corrige a data da aprovação. */
+  const salvarDataDoOrcamento = () =>
+    executar(async () => {
+      const erro = validarDataDaAprovacao(dataNova, hojeEmSaoPaulo());
+      if (erro) throw new Error(erro);
+      await dados.alterar('orcamentos', r, { data_aprovacao: dataNova });
+      setAviso('Data da aprovação salva.');
     });
 
   const gerarPdf = () =>
@@ -171,6 +202,13 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
         <h2>Ambientes aprovados pelo cliente</h2>
         {salas.length ? (
           <>
+            {pode.gravar && (
+              <label className="campo" style={{ maxWidth: 260 }}>
+                <span className="campo-rotulo">Data da aprovação (dos ambientes marcados agora)</span>
+                <input type="date" max={hojeEmSaoPaulo()} value={dataNova} onChange={(e) => setDataNova(e.target.value)} />
+                <span className="fino">Para projeto antigo, informe o dia em que o cliente aprovou. A entrega prevista conta a partir dela.</span>
+              </label>
+            )}
             <ul className="lista-aprovacao">
               {salas.map((s) => {
                 const a = ambientePorChave.get(s.key);
@@ -195,12 +233,28 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
                         {Boolean(a.aprovado) && (
                           <span className="fino">
                             {' '}
-                            · aprovado em {data(a.data_aprovacao)}
+                            · {a.data_aprovacao ? `aprovado em ${data(a.data_aprovacao)}` : 'aprovado sem data'}
                             {entrega ? ` · entrega prevista ${data(entrega)}` : ''}
                           </span>
                         )}
                       </span>
                     </label>
+                    {pode.gravar && Boolean(a.aprovado) && marcados.has(a.id) && (
+                      <label className="campo data-do-ambiente">
+                        <span className="campo-rotulo">Data da aprovação de {s.name}</span>
+                        <input
+                          type="date"
+                          max={hojeEmSaoPaulo()}
+                          value={corrigidas.get(a.id) ?? String(a.data_aprovacao ?? '')}
+                          onChange={(e) => {
+                            const n = new Map(corrigidas);
+                            if (!e.target.value || e.target.value === String(a.data_aprovacao ?? '')) n.delete(a.id);
+                            else n.set(a.id, e.target.value);
+                            setCorrigidas(n);
+                          }}
+                        />
+                      </label>
+                    )}
                   </li>
                 );
               })}
@@ -214,9 +268,21 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
         ) : (
           <>
             <p className="fino">Este orçamento não tem ambientes: a aprovação vale para o total.</p>
+            {pode.gravar && (
+              <label className="campo" style={{ maxWidth: 260 }}>
+                <span className="campo-rotulo">Data da aprovação</span>
+                <input type="date" max={hojeEmSaoPaulo()} value={dataNova} onChange={(e) => setDataNova(e.target.value)} />
+                <span className="fino">Para projeto antigo, informe o dia em que o cliente aprovou.</span>
+              </label>
+            )}
             {pode.gravar && situacao !== 'Aprovado' && (
               <button className="primario" disabled={ocupado || conexao !== 'conectado'} onClick={() => void aprovarInteiro()}>
                 Aprovar orçamento
+              </button>
+            )}
+            {pode.gravar && situacao === 'Aprovado' && (
+              <button className="secundario" disabled={ocupado || conexao !== 'conectado'} onClick={() => void salvarDataDoOrcamento()}>
+                Salvar data da aprovação
               </button>
             )}
           </>

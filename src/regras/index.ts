@@ -65,3 +65,4 @@ export function prazoDeEntrega(dataAprovacao: string, diasUteis: number, feriado
 export const hojeEmSaoPaulo = todayInBrazil;
 export * from './compras';
 export * from './acompanhamento';
+export * from './aprovacao';
