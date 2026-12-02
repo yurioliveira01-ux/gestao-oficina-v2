@@ -328,6 +328,7 @@ export const TABELAS = {
       destino: e('Uso', O.DESTINOS_SAIDA),
       producao_id: r('Projeto', 'producao'),
       motivo: t('Motivo'),
+      retorno: b('Retorno ao estoque (devolução)'),
     },
   },
 

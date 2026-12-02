@@ -610,3 +610,5 @@ h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--t
 .barra-de-selecao { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; margin: 10px 0; }
 .exclusao-de-materiais { border: 1px solid var(--perigo, #b3261e); }
 .avisos-da-exclusao { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+
+.botao-grande.retorno .sinal { color: var(--acento-forte); }

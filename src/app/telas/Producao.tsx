@@ -130,10 +130,12 @@ function Cartao({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; age
 function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string; admin: boolean; podeLancar: boolean }) {
   const estoque = useEstoque();
   const descrever = useDescricaoMovimentacao();
+  // Saídas para o projeto e os retornos (material que voltou): o retorno entra com sinal negativo e abate o total.
   const saidas = estoque.movimentacoes.lista
-    .filter((m) => m.sentido === 'saida' && m.producao_id === producaoId)
+    .filter((m) => m.producao_id === producaoId && (m.sentido === 'saida' || Boolean(m.retorno)))
     .sort(maisRecentes);
-  const valor = (m: Registro) => (typeof m.custo_unitario === 'number' ? cents(Number(m.quantidade) * m.custo_unitario) : NaN);
+  const sinal = (m: Registro) => (m.sentido === 'saida' ? 1 : -1);
+  const valor = (m: Registro) => (typeof m.custo_unitario === 'number' ? sinal(m) * cents(Number(m.quantidade) * m.custo_unitario) : NaN);
   const total = saidas.reduce((t, m) => t + (Number.isFinite(valor(m)) ? valor(m) : 0), 0);
   const semCusto = saidas.filter((m) => !Number.isFinite(valor(m))).length;
   return (
@@ -141,9 +143,14 @@ function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string
       <div className="barra-titulo">
         <h2>Saídas do estoque para este projeto</h2>
         {podeLancar && (
-          <a className="botao secundario" href={`#/entrada-saida?modo=saida&projeto=${producaoId}`}>
-            Registrar saída
-          </a>
+          <span className="acoes">
+            <a className="botao secundario" href={`#/entrada-saida?modo=saida&projeto=${producaoId}`}>
+              Registrar saída
+            </a>
+            <a className="botao secundario" href={`#/entrada-saida?modo=retorno&projeto=${producaoId}`}>
+              Registrar retorno
+            </a>
+          </span>
         )}
       </div>
       {saidas.length ? (
@@ -165,7 +172,7 @@ function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string
                   <tr key={m.id}>
                     <td>{data(m.data)}</td>
                     <td>{(mat?.nome as string) ?? 'Material'}</td>
-                    <td className="valor">{qtd(Number(m.quantidade), mat?.unidade)}</td>
+                    <td className="valor">{m.sentido === 'saida' ? '' : '−'}{qtd(Number(m.quantidade), mat?.unidade)}</td>
                     <td>{descrever(m)}</td>
                     {admin && <td className="valor">{reais(valor(m))}</td>}
                   </tr>
@@ -179,7 +186,7 @@ function SaidasDoProjeto({ producaoId, admin, podeLancar }: { producaoId: string
       )}
       {admin && saidas.length > 0 && (
         <p className="total-linha">
-          Material retirado (custo cadastrado) <strong>{reais(total)}</strong>
+          Material retirado, já descontados os retornos (custo cadastrado) <strong>{reais(total)}</strong>
         </p>
       )}
       {admin && semCusto > 0 && <p className="fino">{semCusto} saída(s) de material sem custo cadastrado.</p>}

@@ -114,7 +114,7 @@ function CartaoEntrada({ m, estoque }: { m: Registro; estoque: Estoque }) {
 export function AguardandoCusto() {
   const estoque = useEstoque();
   const pendentes = estoque.movimentacoes.lista
-    .filter((m) => m.sentido === 'entrada' && (m.custo_unitario === null || m.custo_unitario === undefined))
+    .filter((m) => m.sentido === 'entrada' && !m.retorno && (m.custo_unitario === null || m.custo_unitario === undefined))
     .sort(maisRecentes);
   return (
     <section className="pagina">

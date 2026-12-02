@@ -3,6 +3,7 @@
 // saída com quem retirou, uso geral ou projeto, e motivo. O servidor recusa saída sem saldo.
 
 import { useMemo, useRef, useState } from 'react';
+import { formatarQuantidade } from '../../../regras/estoque';
 import { maisRecentes } from '../../ordem';
 import type { Registro } from '../../../shared/tabelas';
 import type { RespostaGravacao } from '../../../shared/api';
@@ -362,6 +363,174 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
   );
 }
 
+function FormRetorno({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Estoque; inicial: string | null; projetoInicial: string | null; aoGravar: (msg: string) => void }) {
+  const conexao = useConexao();
+  const integrantes = useTabela('integrantes');
+  const equipes = useTabela('equipes');
+  const producao = useTabela('producao');
+  const nomeProjeto = useClienteDoProjeto();
+  const [material, setMaterial] = useState<string | null>(inicial);
+  const [quantidade, setQuantidade] = useState('');
+  const [origem, setOrigem] = useState<'projeto' | 'geral'>(projetoInicial ? 'projeto' : 'projeto');
+  const [projeto, setProjeto] = useState(projetoInicial ?? '');
+  const [equipe, setEquipe] = useState('');
+  const [quem, setQuem] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const codigo = useCodigoDoEnvio();
+  const m = material ? estoque.material(material) : undefined;
+  const saldo = material ? estoque.saldoDe(material) : 0;
+  const q = numeroDe(quantidade);
+  const nomeEquipe = (id: unknown) => equipes.lista.find((e) => e.id === id)?.nome as string | undefined;
+  const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const pessoas = integrantes.lista.filter((i) => i.ativo !== false && (!equipe || i.equipe_id === equipe)).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  // O que saiu para cada projeto e o que já voltou, deste material.
+  const saiuPorProjeto = useMemo(() => {
+    const saiu = new Map<string, number>();
+    const voltou = new Map<string, number>();
+    for (const x of estoque.movimentacoes.lista) {
+      if (x.material_id !== material || !x.producao_id) continue;
+      const id = String(x.producao_id);
+      if (x.sentido === 'saida' && x.destino === 'projeto') saiu.set(id, (saiu.get(id) ?? 0) + Number(x.quantidade));
+      else if (x.sentido === 'entrada' && x.retorno) voltou.set(id, (voltou.get(id) ?? 0) + Number(x.quantidade));
+    }
+    return { saiu, voltou };
+  }, [estoque.movimentacoes.lista, material]);
+  const projetos = producao.lista.filter((p) => (saiuPorProjeto.saiu.get(p.id) ?? 0) > 0 || p.id === projeto).sort(nomeProjeto.ordem);
+  const saiu = projeto ? (saiuPorProjeto.saiu.get(projeto) ?? 0) : 0;
+  const voltou = projeto ? (saiuPorProjeto.voltou.get(projeto) ?? 0) : 0;
+  const pode_voltar = Math.max(0, Math.round((saiu - voltou) * 1e9) / 1e9);
+  return (
+    <form
+      className="cartao form-rapido"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!material) return setErro('Escolha o material.');
+        if (!(q > 0)) return setErro('Informe uma quantidade maior que zero.');
+        if (origem === 'projeto' && !projeto) return setErro('Escolha o projeto de onde o material voltou (ou marque "Uso geral").');
+        if (origem === 'projeto' && q > pode_voltar + 1e-9) return setErro(`Só dá para devolver o que saiu para este projeto: saiu ${qtd(saiu, m?.unidade)}, já voltou ${qtd(voltou, m?.unidade)}.`);
+        setErro(null);
+        setEnviando(true);
+        try {
+          const conteudo = {
+            material_id: material,
+            sentido: 'entrada',
+            retorno: true,
+            quantidade: q,
+            data: hojeEmSaoPaulo(),
+            equipe_id: equipe || null,
+            integrante_id: quem || null,
+            producao_id: origem === 'projeto' ? projeto : null,
+            motivo: motivo.trim() || null,
+          };
+          const { repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
+          codigo.concluir();
+          const p = producao.lista.find((x) => x.id === projeto);
+          aoGravar(`Retorno registrado: ${qtd(q, m?.unidade)} de ${m?.nome ?? 'material'} voltou ao estoque · ${origem === 'projeto' && p ? `do projeto ${nomeProjeto.rotulo(p)}` : 'do uso geral'}. Saldo: ${qtd(repetido ? saldo : saldo + q, m?.unidade)}.${repetido ? JA_GRAVADO : ''}`);
+          setMaterial(null);
+          setQuantidade('');
+          setMotivo('');
+        } catch (err) {
+          setErro(mensagemDeErro(err));
+        }
+        setEnviando(false);
+      }}
+    >
+      <h2>Retorno ao estoque</h2>
+      <p className="fino" style={{ margin: 0 }}>Material que saiu e voltou sem ser usado. Soma ao saldo e devolve a quantidade ao projeto. Não conta como compra.</p>
+      <SeletorMaterial estoque={estoque} valor={material} aoMudar={(id) => (setMaterial(id), setProjeto(''))} />
+      <fieldset className="escolha-destino">
+        <legend>De onde voltou</legend>
+        <label className={origem === 'projeto' ? 'marcado' : ''}>
+          <input type="radio" name="origem" checked={origem === 'projeto'} onChange={() => setOrigem('projeto')} />
+          De um projeto
+        </label>
+        <label className={origem === 'geral' ? 'marcado' : ''}>
+          <input type="radio" name="origem" checked={origem === 'geral'} onChange={() => (setOrigem('geral'), setProjeto(''))} />
+          Uso geral
+        </label>
+      </fieldset>
+      {origem === 'projeto' && (
+        <label className="campo">
+          <span className="campo-rotulo">
+            Projeto <span className="obrigatorio">*</span>
+          </span>
+          <select value={projeto} onChange={(e) => setProjeto(e.target.value)} disabled={!material}>
+            <option value="">{!material ? 'Escolha o material primeiro' : projetos.length ? 'Escolha o projeto…' : 'Nenhum projeto recebeu este material'}</option>
+            {projetos.map((p) => (
+              <option key={p.id} value={p.id}>
+                {nomeProjeto.rotulo(p)} · saiu {formatarQuantidade(saiuPorProjeto.saiu.get(p.id) ?? 0)}, já voltou {formatarQuantidade(saiuPorProjeto.voltou.get(p.id) ?? 0)}
+              </option>
+            ))}
+          </select>
+          {material && !projetos.length && <span className="campo-ajuda">Nenhum projeto recebeu este material. Se ele veio do uso geral, marque “Uso geral”.</span>}
+        </label>
+      )}
+      <div className="grade-campos">
+        <label className="campo">
+          <span className="campo-rotulo">
+            Quantidade que voltou{m ? ` (${m.unidade})` : ''} <span className="obrigatorio">*</span>
+          </span>
+          <input inputMode="decimal" value={quantidade} onChange={(e) => setQuantidade(e.target.value)} placeholder="0" />
+          {m && origem === 'projeto' && projeto && <span className="campo-ajuda">Pode voltar até {qtd(pode_voltar, m.unidade)} (saiu {qtd(saiu, m.unidade)}, já voltou {qtd(voltou, m.unidade)}).</span>}
+          {m && <span className="campo-ajuda">Saldo agora: {qtd(saldo, m.unidade)}</span>}
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Equipe que devolveu</span>
+          <select
+            value={equipe}
+            onChange={(e) => {
+              setEquipe(e.target.value);
+              if (quem && integrantes.lista.find((i) => i.id === quem)?.equipe_id !== e.target.value) setQuem('');
+            }}
+          >
+            <option value="">—</option>
+            {equipesAtivas.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.nome as string}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Quem devolveu</span>
+          <select
+            value={quem}
+            onChange={(e) => {
+              setQuem(e.target.value);
+              const i = integrantes.lista.find((x) => x.id === e.target.value);
+              if (i?.equipe_id) setEquipe(String(i.equipe_id));
+            }}
+          >
+            <option value="">—</option>
+            {pessoas.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.nome as string}
+                {!equipe && nomeEquipe(i.equipe_id) ? ` (${nomeEquipe(i.equipe_id)})` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Observação</span>
+          <input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: sobrou da montagem" autoComplete="off" />
+        </label>
+      </div>
+      {erro && (
+        <p className="erro" role="alert">
+          {erro}
+        </p>
+      )}
+      <div className="acoes">
+        <button className="primario grande" disabled={enviando || conexao !== 'conectado'}>
+          {enviando ? 'Gravando…' : 'Confirmar retorno'}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Estoque; inicial: string | null; projetoInicial: string | null; aoGravar: (msg: string) => void }) {
   const conexao = useConexao();
   const integrantes = useTabela('integrantes');
@@ -550,6 +719,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   const veCusto = useCamposVisiveis('movimentacoes', ['custo_unitario']).length > 0;
   const v = (c: string) => edicao.valor(c);
   const saida = m.sentido === 'saida';
+  const retorno = Boolean(m.retorno);
   const mat = estoque.material(v('material_id'));
   const equipe = (v('equipe_id') as string | null) ?? '';
   const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false || e.id === equipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
@@ -565,7 +735,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   return (
     <div className="cartao editor editor-movimentacao">
       <div className="editor-topo">
-        <h2>Editar {saida ? 'saída' : 'entrada'}</h2>
+        <h2>Editar {saida ? 'saída' : retorno ? 'retorno' : 'entrada'}</h2>
         <button type="button" className="link" onClick={aoFechar}>
           Fechar
         </button>
@@ -585,9 +755,9 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
             </span>
             <input type="date" value={(v('data') as string) ?? ''} max={hojeEmSaoPaulo()} onChange={(e) => edicao.mudar('data', e.target.value || null)} />
           </label>
-          {!saida && texto('fornecedor', 'Fornecedor')}
-          {!saida && texto('nota_numero', 'Número da nota', { inputMode: 'numeric' })}
-          {!saida && veCusto && (
+          {!saida && !retorno && texto('fornecedor', 'Fornecedor')}
+          {!saida && !retorno && texto('nota_numero', 'Número da nota', { inputMode: 'numeric' })}
+          {!saida && !retorno && veCusto && (
             <label className="campo">
               <span className="campo-rotulo">Custo unitário (R$)</span>
               <CampoNumero valor={v('custo_unitario')} placeholder="vazio = aguardando custo" aoMudar={(n) => edicao.mudar('custo_unitario', n)} />
@@ -666,7 +836,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
             )}
           </>
         )}
-        {!saida && (
+        {!saida && !retorno && (
           <div className="campo foto-nota">
             <span className="campo-rotulo">Foto da nota</span>
             <span>
@@ -756,6 +926,12 @@ export function useDescricaoMovimentacao() {
       const i = porId.integrantes.get(String(m.integrante_id));
       const e = porId.equipes.get(String(m.equipe_id));
       if (i || e) partes.push([i?.nome, e ? `Equipe ${e.nome}` : ''].filter(Boolean).join(' · '));
+    } else if (m.retorno) {
+      const p = porId.producao.get(String(m.producao_id));
+      partes.push(m.producao_id ? `Retorno do projeto: ${p ? nomeProjeto.rotulo(p) : 'projeto removido'}` : 'Retorno do uso geral');
+      const i = porId.integrantes.get(String(m.integrante_id));
+      const e = porId.equipes.get(String(m.equipe_id));
+      if (i || e) partes.push([i?.nome, e ? `Equipe ${e.nome}` : ''].filter(Boolean).join(' · '));
     } else {
       if (m.fornecedor) partes.push(String(m.fornecedor));
       if (m.nota_numero) partes.push(`NF ${m.nota_numero}`);
@@ -822,6 +998,15 @@ export function EntradaSaida() {
           </p>
           <FormSaida estoque={estoque} inicial={consulta.get('material')} projetoInicial={consulta.get('projeto')} aoGravar={gravou} />
         </>
+      ) : modo === 'retorno' ? (
+        <>
+          <p>
+            <button className="link" onClick={() => (setMensagem(null), irPara('entrada-saida'))}>
+              ← Voltar
+            </button>
+          </p>
+          <FormRetorno estoque={estoque} inicial={consulta.get('material')} projetoInicial={consulta.get('projeto')} aoGravar={gravou} />
+        </>
       ) : (
         <div className="botoes-grandes">
           <button className="botao-grande entrada" onClick={() => (setMensagem(null), irPara('entrada-saida', { modo: 'entrada' }))}>
@@ -833,6 +1018,11 @@ export function EntradaSaida() {
             <span className="sinal">−</span>
             Registrar saída
             <span className="fino">Retirada para projeto ou uso geral</span>
+          </button>
+          <button className="botao-grande retorno" onClick={() => (setMensagem(null), irPara('entrada-saida', { modo: 'retorno' }))}>
+            <span className="sinal">↩</span>
+            Retorno ao estoque
+            <span className="fino">Material que voltou sem ser usado</span>
           </button>
         </div>
       )}
