@@ -63,6 +63,8 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
     vendas: VE_SEM_VALORES,
     almoxarifado: { ler: 'restrita', campos: ['nome_projeto', 'cliente_id', 'etapa', 'equipe_id', 'orcamento_id'], gravar: 'nada' },
   },
+  // Ajustes da lista de compras: o almoxarifado ajusta pela tela (rota própria); aqui só lê.
+  compras_ajustes: { administrador: TUDO, vendas: NADA, almoxarifado: VE },
   despesas_extras: { administrador: TUDO, vendas: VE_SEM_VALORES, almoxarifado: NADA },
 
   // Estoque: vendas vê catálogo e custos; almoxarifado lança quantidades, sem valores.
@@ -72,7 +74,7 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
     vendas: VE,
     almoxarifado: {
       ler: 'sem_valores',
-      gravar: ['nome', 'tipo', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
+      gravar: ['nome', 'tipo', 'categoria', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
       linhas: { sql: 'catalogo = 0', js: (r) => !r.catalogo },
     },
   },

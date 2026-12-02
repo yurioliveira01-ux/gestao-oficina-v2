@@ -1,4 +1,4 @@
-// Relatórios de equipe (administrador), por mês: entregas, valor e lucro direto, custo mensal
+// Relatórios de equipe (administrador): projetos em andamento (início, tempo para finalizar) e, por mês, entregas, valor e lucro direto, custo mensal
 // (regular + horas extras das despesas extras), pontualidade e manutenções/pós-vendas. Mesmas contas do v84.
 
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +14,8 @@ import { cents, itemTotal } from '../../regras/nucleo/precificacao';
 import { inMonth, teamPerformance } from '../../regras/nucleo/relatorios';
 import { entregasDaProducao } from '../../regras/financeiro';
 import { useResumoDosProjetos } from './financeiro/dados';
+import { ProjetosEmAndamento } from './ProjetosEmAndamento';
+import { usePlanoDeEquipes } from './plano';
 
 /** Soma que só existe quando todos os valores existem (um traço indica dado pendente, como no v84). */
 const somaCompleta = (valores: (number | undefined)[]) => (valores.every((v) => Number.isFinite(v)) ? cents(valores.reduce<number>((t, v) => t + (v as number), 0)) : undefined);
@@ -66,7 +68,8 @@ function CustoRegular({ equipe, mes, registro, padrao }: { equipe: Registro; mes
 
 export function RelatoriosEquipe() {
   const [mes, setMes] = useState(hojeEmSaoPaulo().slice(0, 7));
-  const { lista: resumos, carregada } = useResumoDosProjetos();
+  const { lista: resumos, carregada, hoje, cal } = useResumoDosProjetos();
+  const { porOrcamento: agenda } = usePlanoDeEquipes();
   const equipesT = useTabela('equipes');
   const custos = useTabela('custos_mensais_equipe');
   const extras = useTabela('despesas_extras');
@@ -120,6 +123,7 @@ export function RelatoriosEquipe() {
         <p className="fino">Carregando…</p>
       ) : (
         <>
+          <ProjetosEmAndamento resumos={resumos} hoje={hoje} cal={cal} agenda={agenda} />
           <div>
             <div className="cartao">
               <h2>Entregas por equipe no mês</h2>
