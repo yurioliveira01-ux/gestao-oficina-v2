@@ -7,6 +7,7 @@ import { diaEmSaoPaulo } from '../../regras/painel';
 import type { Calendario } from '../../regras/nucleo/prazos';
 import { acompanharProjetos, resumoPorEquipe, type Acompanhamento } from '../../regras/acompanhamento';
 import type { ResumoProjeto } from './financeiro/dados';
+import type { PrevisaoDaAgenda } from './plano';
 
 const plural = (n: number, um: string, varios: string) => `${n} ${Math.abs(n) === 1 ? um : varios}`;
 const dias = (n: number) => plural(n, 'dia', 'dias');
@@ -33,9 +34,9 @@ function Falta({ a }: { a: Acompanhamento }) {
   );
 }
 
-const ORIGEM_DO_INICIO = { real: '', previsto: 'previsto', entrada: 'entrou na produção' } as const;
+const ORIGEM_DO_INICIO = { real: '', previsto: 'previsto', agenda: 'previsto pela agenda', entrada: 'entrou na produção' } as const;
 
-export function ProjetosEmAndamento({ resumos, hoje, cal }: { resumos: ResumoProjeto[]; hoje: string; cal: Calendario }) {
+export function ProjetosEmAndamento({ resumos, hoje, cal, agenda }: { resumos: ResumoProjeto[]; hoje: string; cal: Calendario; agenda: Map<string, PrevisaoDaAgenda> }) {
   const [filtro, setFiltro] = useState('');
   const lista = useMemo(
     () =>
@@ -51,11 +52,14 @@ export function ProjetosEmAndamento({ resumos, hoje, cal }: { resumos: ResumoPro
           terminoPrevisto: projeto.p.termino_previsto as string | null,
           prazo: projeto.prazo || null,
           entrouEm: diaEmSaoPaulo(projeto.p.criado_em) || null,
+          // O início e o término que a Agenda de equipes calcula para este projeto (o mesmo plano da Agenda).
+          inicioAgenda: agenda.get(String(projeto.p.orcamento_id))?.inicio ?? null,
+          terminoAgenda: agenda.get(String(projeto.p.orcamento_id))?.fim ?? null,
         })),
         hoje,
         cal,
       ),
-    [resumos, hoje, cal],
+    [resumos, hoje, cal, agenda],
   );
   const resumo = useMemo(() => resumoPorEquipe(lista, hoje), [lista, hoje]);
   const visiveis = filtro ? lista.filter((a) => a.equipe === filtro) : lista;
@@ -151,8 +155,9 @@ export function ProjetosEmAndamento({ resumos, hoje, cal }: { resumos: ResumoPro
                       </span>
                     </td>
                     <td>
-                      {a.previsaoOrigem === 'termino_previsto' ? dataBr(a.previsao) : '—'}
-                      {a.previsaoOrigem === 'termino_previsto' && a.duracaoPrevistaDias !== null && <span className="fino bloco">duração prevista: {dias(a.duracaoPrevistaDias)}</span>}
+                      {a.previsaoOrigem === 'termino_previsto' || a.previsaoOrigem === 'agenda' ? dataBr(a.previsao) : '—'}
+                      {a.previsaoOrigem === 'agenda' && <span className="fino bloco">pela agenda da equipe</span>}
+                      {(a.previsaoOrigem === 'termino_previsto' || a.previsaoOrigem === 'agenda') && a.duracaoPrevistaDias !== null && <span className="fino bloco">duração prevista: {dias(a.duracaoPrevistaDias)}</span>}
                     </td>
                     <td>
                       {a.prazo ? dataBr(a.prazo) : '—'}
@@ -168,7 +173,7 @@ export function ProjetosEmAndamento({ resumos, hoje, cal }: { resumos: ResumoPro
             </table>
           </div>
           <p className="fino nota-relatorio">
-            “Começou” usa o início real do projeto; sem ele, o início previsto; sem os dois, o dia em que o projeto entrou na produção. O tempo para finalizar conta até o término previsto da equipe (ou, sem ele, até o prazo de entrega), em dias corridos e úteis.
+            “Começou” usa o início real do projeto; sem ele, o início previsto na produção ou o da Agenda de equipes; sem nenhum, o dia em que o projeto entrou na produção. O tempo para finalizar conta até o término previsto (o da produção ou, sem ele, o da Agenda de equipes; sem nenhum, o prazo de entrega), em dias corridos e úteis. A equipe é a definida na produção (sem ela, a do orçamento), a mesma da Agenda.
             Clique num projeto para abrir a ficha.
           </p>
         </>

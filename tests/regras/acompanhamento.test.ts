@@ -70,6 +70,34 @@ describe('quanto tempo falta', () => {
   });
 });
 
+describe('datas da agenda de equipes (mesmo plano nas três telas)', () => {
+  it('sem datas digitadas na produção, valem o início e o término calculados pela agenda', () => {
+    expect(um({ inicioAgenda: '2026-12-01', terminoAgenda: '2026-12-12', prazo: '2026-12-20' })).toMatchObject({
+      inicio: '2026-12-01', inicioOrigem: 'agenda', previsao: '2026-12-12', previsaoOrigem: 'agenda', diasParaTerminar: 10, iniciaEmBreve: false, diasEmAndamento: 1, duracaoPrevistaDias: 11,
+    });
+  });
+
+  it('as datas digitadas na produção valem mais que as da agenda; o início real vale mais que tudo', () => {
+    expect(um({ inicioReal: '2026-11-20', inicioPrevisto: '2026-11-25', inicioAgenda: '2026-12-03', terminoPrevisto: '2026-12-08', terminoAgenda: '2026-12-12' })).toMatchObject({
+      inicio: '2026-11-20', inicioOrigem: 'real', previsao: '2026-12-08', previsaoOrigem: 'termino_previsto',
+    });
+    expect(um({ inicioPrevisto: '2026-11-25', inicioAgenda: '2026-12-03' })).toMatchObject({ inicio: '2026-11-25', inicioOrigem: 'previsto' });
+  });
+
+  it('a agenda vale mais que o prazo e que o dia em que entrou na produção', () => {
+    expect(um({ inicioAgenda: '2026-12-03', entrouEm: '2026-11-10' })).toMatchObject({ inicio: '2026-12-03', inicioOrigem: 'agenda' });
+    expect(um({ terminoAgenda: '2026-12-12', prazo: '2026-12-30' })).toMatchObject({ previsao: '2026-12-12', previsaoOrigem: 'agenda' });
+  });
+
+  it('avisa quando a previsão da agenda passa do prazo de entrega', () => {
+    expect(um({ terminoAgenda: '2026-12-20', prazo: '2026-12-15' }).passaDoPrazo).toBe(5);
+  });
+
+  it('um projeto com início só na agenda e no futuro aparece como "começa em breve"', () => {
+    expect(um({ inicioAgenda: '2026-12-10' })).toMatchObject({ iniciaEmBreve: true, diasEmAndamento: null });
+  });
+});
+
 describe('etapa', () => {
   it('mostra em qual etapa está, de quantas (a última é Concluído)', () => {
     expect(um({ etapa: 'Medição técnica' })).toMatchObject({ etapaNumero: 1, etapasTotal: 8 });

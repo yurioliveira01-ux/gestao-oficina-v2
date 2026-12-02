@@ -16,8 +16,11 @@ export interface ProjetoParaAcompanhar {
   terminoPrevisto?: string | null;
   /** Prazo de entrega combinado com o cliente (calculado pelo orçamento). */
   prazo?: string | null;
-  /** Dia em que o projeto entrou na produção (usado só quando não há início real nem previsto). */
+  /** Dia em que o projeto entrou na produção (usado só quando não há nenhuma outra data). */
   entrouEm?: string | null;
+  /** Início e término calculados pela Agenda de equipes (o mesmo plano que a Agenda mostra). */
+  inicioAgenda?: string | null;
+  terminoAgenda?: string | null;
 }
 
 export type SituacaoDoPrazo = 'atrasado' | 'vence_hoje' | 'no_prazo' | 'sem_previsao';
@@ -32,13 +35,13 @@ export interface Acompanhamento {
   etapaNumero: number | null;
   etapasTotal: number;
   inicio: string | null;
-  inicioOrigem: 'real' | 'previsto' | 'entrada' | null;
+  inicioOrigem: 'real' | 'previsto' | 'agenda' | 'entrada' | null;
   /** Dias corridos desde o início; nulo sem início ou se ainda não começou. */
   diasEmAndamento: number | null;
   iniciaEmBreve: boolean;
   /** Quando deve terminar: o término previsto da equipe ou, sem ele, o prazo de entrega. */
   previsao: string | null;
-  previsaoOrigem: 'termino_previsto' | 'prazo' | null;
+  previsaoOrigem: 'termino_previsto' | 'agenda' | 'prazo' | null;
   prazo: string | null;
   /** Dias corridos até a previsão: positivo falta, zero vence hoje, negativo atrasado. */
   diasParaTerminar: number | null;
@@ -79,11 +82,14 @@ export function acompanharProjetos(projetos: ProjetoParaAcompanhar[], hoje: stri
       const real = dia(p.inicioReal);
       const previsto = dia(p.inicioPrevisto);
       const entrada = dia(p.entrouEm);
-      const inicio = real ?? previsto ?? entrada;
-      const inicioOrigem = real ? 'real' : previsto ? 'previsto' : entrada ? 'entrada' : null;
+      const agenda = dia(p.inicioAgenda);
+      // O que foi digitado na produção vale mais; sem isso, o plano da Agenda; por último, o dia em que entrou na produção.
+      const inicio = real ?? previsto ?? agenda ?? entrada;
+      const inicioOrigem = real ? 'real' : previsto ? 'previsto' : agenda ? 'agenda' : entrada ? 'entrada' : null;
       const terminoPrevisto = dia(p.terminoPrevisto);
+      const terminoDaAgenda = dia(p.terminoAgenda);
       const prazo = dia(p.prazo);
-      const previsao = terminoPrevisto ?? prazo;
+      const previsao = terminoPrevisto ?? terminoDaAgenda ?? prazo;
       const diasParaTerminar = previsao ? diasEntre(hoje, previsao) : null;
       const atrasado = Boolean((prazo && prazo < hoje) || (previsao && previsao < hoje));
       const situacao: SituacaoDoPrazo = !previsao ? 'sem_previsao' : atrasado ? 'atrasado' : previsao === hoje ? 'vence_hoje' : 'no_prazo';
@@ -103,13 +109,13 @@ export function acompanharProjetos(projetos: ProjetoParaAcompanhar[], hoje: stri
         diasEmAndamento: comecou ? diasEntre(inicio!, hoje) : null,
         iniciaEmBreve: inicio !== null && inicio > hoje,
         previsao,
-        previsaoOrigem: terminoPrevisto ? 'termino_previsto' : prazo ? 'prazo' : null,
+        previsaoOrigem: terminoPrevisto ? 'termino_previsto' : terminoDaAgenda ? 'agenda' : prazo ? 'prazo' : null,
         prazo,
         diasParaTerminar,
         diasUteisParaTerminar: previsao ? diasUteis(hoje, previsao, calendario) : null,
         duracaoPrevistaDias: duracao,
         situacao,
-        passaDoPrazo: terminoPrevisto && prazo && terminoPrevisto > prazo ? diasEntre(prazo, terminoPrevisto) : null,
+        passaDoPrazo: (terminoPrevisto ?? terminoDaAgenda) && prazo && (terminoPrevisto ?? terminoDaAgenda)! > prazo ? diasEntre(prazo, (terminoPrevisto ?? terminoDaAgenda)!) : null,
       };
     });
   const ordemDaSituacao: Record<SituacaoDoPrazo, number> = { atrasado: 0, vence_hoje: 1, no_prazo: 2, sem_previsao: 3 };
@@ -153,4 +159,21 @@ export function resumoPorEquipe(lista: Acompanhamento[], hoje: string): ResumoDa
       };
     })
     .sort((a, b) => (a.equipe === SEM_EQUIPE_ACOMPANHAMENTO ? 1 : b.equipe === SEM_EQUIPE_ACOMPANHAMENTO ? -1 : ptBR.compare(a.equipe, b.equipe)));
+}
+
+/**
+ * A mesma equipe nas três telas: a equipe definida na Produção vale sobre a do orçamento (sem ela, fica a do orçamento).
+ * Devolve projetos novos para o plano da Agenda; os originais não são alterados.
+ */
+export function projetosComEquipeDaProducao<P extends { id?: string; team?: string }>(
+  projetos: P[],
+  trabalhos: { orcamentoId: string; equipeId: string | null }[],
+  nomeDaEquipe: Map<string, string>,
+): P[] {
+  const doTrabalho = new Map<string, string>();
+  for (const t of trabalhos) {
+    const nome = t.equipeId ? nomeDaEquipe.get(t.equipeId) : undefined;
+    if (nome) doTrabalho.set(t.orcamentoId, nome);
+  }
+  return projetos.map((p) => (p.id !== undefined && doTrabalho.has(p.id) ? { ...p, team: doTrabalho.get(p.id) } : p));
 }
