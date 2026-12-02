@@ -4,11 +4,10 @@ import { dados, useConexao, useTabela } from '../dados';
 import { useUsuario } from '../sessao';
 import { mensagemDeErro, useTravaDeEnvio } from '../componentes/Formulario';
 import { data } from '../formato';
-import { calendario, hojeEmSaoPaulo } from '../../regras';
-import { criarAgenda } from '../../regras/nucleo/agenda';
 import { deliveryDate } from '../../regras/nucleo/prazos';
 import { prazoDoProjeto } from '../../regras/producao';
-import { useOrcamentos, tituloOrcamento } from './orcamentos/dados';
+import { tituloOrcamento } from './orcamentos/dados';
+import { usePlanoDeEquipes } from './plano';
 
 /** Ajusta o término previsto de um orçamento na agenda (o v84 chama de "Ajustar previsão"). */
 function AjustarTermino({ orcamento }: { orcamento: Registro }) {
@@ -103,27 +102,14 @@ function AgendarServico({ equipes }: { equipes: Registro[] }) {
 export function Agenda() {
   const u = useUsuario();
   const admin = u.perfil === 'administrador';
-  const { lista: orcamentos } = useOrcamentos();
+  // O mesmo plano das outras telas (Produção e Relatórios de equipe): a equipe definida na Produção vale sobre a do orçamento.
+  const { plano, orcamentos, cal, equipes } = usePlanoDeEquipes();
   const producao = useTabela('producao');
   const equipesT = useTabela('equipes');
-  const posvenda = useTabela('posvenda');
   const clientes = useTabela('clientes');
-  const feriados = useTabela('feriados');
   const [filtro, setFiltro] = useState('');
-  const hoje = hojeEmSaoPaulo();
-  const equipes = equipesT.lista.filter((e) => e.ativa !== false);
-  const cal = useMemo(() => calendario(feriados.lista as never), [feriados.lista]);
   const clientePorId = useMemo(() => new Map(clientes.lista.map((c) => [c.id, c])), [clientes.lista]);
   const nomeCliente = (id: unknown) => (clientePorId.get(String(id))?.nome as string) ?? '—';
-
-  const plano = useMemo(() => {
-    const agenda = criarAgenda(cal, equipes.map((e) => String(e.nome)));
-    const nomeEq = new Map(equipesT.lista.map((e) => [e.id, String(e.nome)]));
-    const projetos = orcamentos.map((o) => o.calc.projeto);
-    const trabalhos = producao.lista.filter((p) => p.orcamento_id).map((p) => ({ quote: String(p.orcamento_id), stage: String(p.etapa), completedTeamRooms: (p.ambientes_concluidos as string[]) ?? undefined }));
-    const servicos = posvenda.lista.map((s) => ({ id: s.id, serviceType: String(s.tipo), serviceStatus: String(s.situacao), serviceTeam: nomeEq.get(String(s.equipe_id)), date: String(s.data ?? ''), registro: s }));
-    return agenda.planTeamWork(projetos, trabalhos, hoje, servicos);
-  }, [orcamentos, producao.lista, posvenda.lista, equipesT.lista, cal, hoje]);
 
   // Buscas em Map (antes: find dentro de find dentro de filter, por equipe, a cada render).
   const orcPorId = useMemo(() => new Map(orcamentos.map((o) => [o.orcamento.id, o])), [orcamentos]);

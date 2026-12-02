@@ -16,6 +16,7 @@ import { useOrcamentos, tituloOrcamento, type Orcamento } from './orcamentos/dad
 import { Linhas } from './orcamentos/Editor';
 import { qtd, useEstoque } from './estoque/dados';
 import { useDescricaoMovimentacao } from './estoque/EntradaSaida';
+import { usePlanoDeEquipes, type PrevisaoDaAgenda } from './plano';
 
 const assinar = (f: () => void) => {
   window.addEventListener('hashchange', f);
@@ -103,7 +104,8 @@ function SeletorEtapa({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   );
 }
 
-function Cartao({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
+function Cartao({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agenda: Map<string, PrevisaoDaAgenda> }) {
+  const previsao = projeto.p.etapa !== 'Concluído' ? agenda.get(String(projeto.p.orcamento_id)) : undefined;
   const aprovados = projeto.o?.ambientes.filter((a) => a.aprovado).map((a) => a.nome) ?? [];
   return (
     <article className="kanban-cartao" onClick={() => abrir(projeto.p.id)}>
@@ -114,6 +116,7 @@ function Cartao({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
           .filter(Boolean)
           .join(' · ')}
       </span>
+      {previsao && <span className="fino">Agenda da equipe: {data(previsao.inicio).slice(0, 5)} a {data(previsao.fim).slice(0, 5)}</span>}
       {aprovados.length > 0 && <span className="fino">Ambientes: {aprovados.join(', ')}</span>}
       {projeto.atrasado && <span className="situacao situacao-parcialmente-aprovado">Atrasado</span>}
       <SeletorEtapa projeto={projeto} hoje={hoje} />
@@ -231,7 +234,8 @@ function LinhaDespesa({ x }: { x: Registro }) {
   );
 }
 
-function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
+function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agenda: Map<string, PrevisaoDaAgenda> }) {
+  const previsao = projeto.p.etapa !== 'Concluído' ? agenda.get(String(projeto.p.orcamento_id)) : undefined;
   const hash = useSyncExternalStore(assinar, () => location.hash);
   const aba = new URLSearchParams(hash.split('?')[1] ?? '').get('aba') ?? 'cronograma';
   const u = useUsuario();
@@ -268,6 +272,7 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
       <p className="lead">
         {p.nome_projeto as string} · {p.etapa as string}
         {projeto.prazo ? ` · prazo ${data(projeto.prazo)}` : ''}
+        {previsao ? ` · agenda da equipe ${previsao.equipe}: ${data(previsao.inicio)} a ${data(previsao.fim)}` : ''}
         {projeto.atrasado ? ' · atrasado' : ''}
       </p>
       <div className="abas" role="tablist">
@@ -440,13 +445,15 @@ function Ficha({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
 
 export function Producao() {
   const { lista, carregada, hoje } = useProjetos();
+  // O mesmo plano da Agenda de equipes e dos Relatórios de equipe.
+  const { porOrcamento: agenda } = usePlanoDeEquipes();
   const pode = usePode('producao');
   const hash = useSyncExternalStore(assinar, () => location.hash);
   const id = new URLSearchParams(hash.split('?')[1] ?? '').get('id');
   const [vista, setVista] = useState<'andamento' | 'finalizados'>('andamento');
   const [busca, setBusca] = useState('');
   const aberto = lista.find((x) => x.p.id === id);
-  if (aberto) return <Ficha key={aberto.p.id} projeto={aberto} hoje={hoje} />;
+  if (aberto) return <Ficha key={aberto.p.id} projeto={aberto} hoje={hoje} agenda={agenda} />;
   const filtrados = lista.filter((x) => combina({ ...x.p, _c: x.cliente?.nome ?? '', _e: x.equipe?.nome ?? '' }, busca, ['nome_projeto', '_c', '_e', 'responsavel']));
   const andamento = filtrados.filter((x) => x.p.etapa !== 'Concluído');
   // Agrupados pelo mês da conclusão (mais recente primeiro); dentro do mês, o mais recente criado/alterado primeiro.
@@ -491,7 +498,7 @@ export function Producao() {
                   {etapa} <span className="selo">{coluna.length}</span>
                 </h2>
                 {coluna.map((x) => (
-                  <Cartao key={x.p.id} projeto={x} hoje={hoje} />
+                  <Cartao key={x.p.id} projeto={x} hoje={hoje} agenda={agenda} />
                 ))}
               </section>
             );
@@ -503,7 +510,7 @@ export function Producao() {
             <h2 className="primeira-maiuscula">{nomeMes(m)}</h2>
             <div className="grade-orcamentos">
               {xs.map((x) => (
-                <Cartao key={x.p.id} projeto={x} hoje={hoje} />
+                <Cartao key={x.p.id} projeto={x} hoje={hoje} agenda={agenda} />
               ))}
             </div>
           </section>
