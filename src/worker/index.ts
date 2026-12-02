@@ -13,6 +13,7 @@ import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
 import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
 import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
+import { enviarNotaFiscal } from './notas-fiscais';
 import { baixarNota, enviarNota, importarMarcenPro, usoDosMateriais } from './estoque';
 import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
@@ -43,7 +44,7 @@ app.use('/api/*', async (c, next) => {
  * ela tem de ser este mesmo endereço; e quem grava manda JSON — formulários de outro site (texto,
  * form-urlencoded, multipart) são recusados. As rotas de envio de arquivo ficam só com a conferência da origem.
  */
-const ROTA_DE_ARQUIVO = /^\/api\/(briefings\/[^/]+\/anexos\/[^/]+|movimentacoes\/[^/]+\/nota)$/;
+const ROTA_DE_ARQUIVO = /^\/api\/(briefings\/[^/]+\/anexos\/[^/]+|producao\/[^/]+\/notas-fiscais|movimentacoes\/[^/]+\/nota)$/;
 const TIPOS_DE_FORMULARIO = new Set(['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']);
 export function conferirOrigem(req: Request) {
   const origem = req.headers.get('Origin');
@@ -231,6 +232,8 @@ app.post('/api/usuarios/sincronizar-access', exigirAdministrador, async (c) => c
 app.post('/api/briefings/:id/anexos/:categoria', async (c) =>
   c.json(await enviarAnexo(contexto(c), c.req.raw, c.req.param('id') ?? '', c.req.param('categoria') ?? ''), 201),
 );
+app.post('/api/producao/:id/notas-fiscais', async (c) => c.json(await enviarNotaFiscal(contexto(c), c.req.raw, c.req.param('id') ?? ''), 201));
+app.get('/api/notas-fiscais/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.param('id') ?? '', c.req.query('abrir') === '1', 'notas_fiscais'));
 app.get('/api/anexos/:id/arquivo', async (c) => baixarAnexo(contexto(c), c.req.param('id') ?? '', c.req.query('abrir') === '1'));
 
 // ---------------------------------------------------------------- estoque

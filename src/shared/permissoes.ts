@@ -51,6 +51,9 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
     },
   },
 
+  // Notas fiscais / custo real de cada projeto (aba da Produção): administrador, vendas e almoxarifado anexam.
+  notas_fiscais: { administrador: TUDO, vendas: TUDO, almoxarifado: TUDO },
+
   // Orçamentos, custos e aprovação: administrador e vendas.
   orcamentos: { administrador: TUDO, vendas: TUDO, almoxarifado: NADA },
   orcamento_ambientes: { administrador: TUDO, vendas: TUDO, almoxarifado: NADA },

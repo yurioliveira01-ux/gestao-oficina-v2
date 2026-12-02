@@ -7,6 +7,7 @@ import { usePode, useUsuario } from '../sessao';
 import { CampoAuto, CampoNumero, mensagemDeErro, useEdicao, TelaConflito, useExcluir } from '../componentes/Formulario';
 import { EditorRegistro, FormularioNovo, combina } from '../componentes/Registro';
 import { Anexos } from '../componentes/Anexos';
+import { NotasFiscais } from '../componentes/NotasFiscais';
 import { data, reais } from '../formato';
 import { calendario, hojeEmSaoPaulo } from '../../regras';
 import { comDespesasExtras, financasDoProjeto, mudancaDeEtapa, prazoDoProjeto } from '../../regras/producao';
@@ -252,6 +253,7 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
   const briefings = useTabela('briefings');
   const podeExtra = usePode('despesas_extras');
   const podeAnexos = usePode('anexos');
+  const podeNotas = usePode('notas_fiscais');
   const podeMov = usePode('movimentacoes');
   const [erro, setErro] = useState<string | null>(null);
   const p = projeto.p;
@@ -266,6 +268,7 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
     ...(podeExtra.ler ? [['despesas', 'Despesas extras']] : []),
     ...(podeMov.ler ? [['estoque', 'Saídas do estoque']] : []),
     ...(admin ? [['resultado', 'Resultado']] : []),
+    ...(podeNotas.ler ? [['notas', 'Notas fiscais']] : []),
     ['arquivos', 'Arquivos'],
   ];
   return (
@@ -429,6 +432,7 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
         </div>
       )}
       {aba === 'estoque' && podeMov.ler && <SaidasDoProjeto producaoId={p.id} admin={admin} podeLancar={podeMov.gravar} />}
+      {aba === 'notas' && podeNotas.ler && <NotasFiscais producaoId={p.id} />}
       {aba === 'arquivos' && (
         <div className="cartao">
           {briefingsDoProjeto.length ? (

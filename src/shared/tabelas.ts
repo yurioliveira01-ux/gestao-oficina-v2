@@ -137,6 +137,20 @@ export const TABELAS = {
     },
   },
 
+  notas_fiscais: {
+    rotulo: 'Notas fiscais do projeto',
+    titulo: (x) => texto(x.nome_arquivo) || 'Nota fiscal',
+    campos: {
+      producao_id: r('Projeto', 'producao', { obrigatorio: true }),
+      cliente_id: r('Cliente', 'clientes'),
+      descricao: t('Descrição'),
+      nome_arquivo: t('Nome do arquivo', { obrigatorio: true }),
+      tamanho: i('Tamanho (bytes)', { min: 0 }),
+      tipo_conteudo: t('Tipo do arquivo'),
+      chave_armazenamento: t('Local no armazenamento', { obrigatorio: true, sistema: true }),
+    },
+  },
+
   orcamentos: {
     rotulo: 'Orçamentos',
     titulo: (x) => [texto(x.numero), texto(x.nome_projeto)].filter(Boolean).join(' · ') || 'Orçamento sem título',
