@@ -66,3 +66,4 @@ export const hojeEmSaoPaulo = todayInBrazil;
 export * from './compras';
 export * from './acompanhamento';
 export * from './aprovacao';
+export * from './exclusao';

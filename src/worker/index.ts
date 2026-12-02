@@ -13,7 +13,7 @@ import { consultarHistorico, itensDaLixeira, mudancasDesde } from './consultas';
 import { abrirCopia, exportarBase, guardarCopiaSemanal, listarCopias } from './backup';
 import { sincronizarAccess } from './usuarios';
 import { baixarAnexo, enviarAnexo } from './anexos';
-import { baixarNota, enviarNota, importarMarcenPro } from './estoque';
+import { baixarNota, enviarNota, importarMarcenPro, usoDosMateriais } from './estoque';
 import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
@@ -183,6 +183,8 @@ app.post('/api/compras/mensagem', exigirPerfil('administrador', 'almoxarifado'),
   if (!grupo) throw new ErroApi(404, 'sem_itens', 'Não há nada para comprar deste fornecedor agora.');
   return c.json(await redigirMensagem(c.env, grupo.fornecedor, grupo.linhas));
 });
+
+app.post('/api/estoque/uso', exigirPerfil('administrador', 'almoxarifado'), async (c) => c.json(await usoDosMateriais(contexto(c), await corpo(c))));
 
 app.get('/api/historico', exigirAdministrador, async (c) => {
   const q = c.req.query();

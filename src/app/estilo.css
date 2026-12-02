@@ -605,3 +605,8 @@ h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--t
 .tabela thead th, .grafico-tabela thead th { text-transform: none; letter-spacing: 0; font-size: 0.84rem; }
 .cartao > .barra-titulo:first-child { margin-top: 0; }
 .tabela th.acoes-linha { background: var(--superficie-2); }
+
+.col-selecao { width: 34px; text-align: center; }
+.barra-de-selecao { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 16px; margin: 10px 0; }
+.exclusao-de-materiais { border: 1px solid var(--perigo, #b3261e); }
+.avisos-da-exclusao { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
