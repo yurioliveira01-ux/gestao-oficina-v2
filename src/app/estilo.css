@@ -612,3 +612,4 @@ h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--t
 .avisos-da-exclusao { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
 
 .botao-grande.retorno .sinal { color: var(--acento-forte); }
+.botao-grande.ajuste .sinal { color: var(--acento-forte); }

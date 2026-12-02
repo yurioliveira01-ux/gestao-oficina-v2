@@ -531,6 +531,72 @@ function FormRetorno({ estoque, inicial, projetoInicial, aoGravar }: { estoque: 
   );
 }
 
+/** Ajuste de inventário: informa o que foi contado e o sistema grava a diferença (sobra entra, falta sai). */
+function FormAjuste({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial: string | null; aoGravar: (msg: string) => void }) {
+  const [material, setMaterial] = useState<string | null>(inicial);
+  const [contada, setContada] = useState('');
+  const [motivo, setMotivo] = useState('Contagem do inventário');
+  const [erro, setErro] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const codigo = useCodigoDoEnvio();
+  const m = material ? estoque.material(material) : undefined;
+  const saldo = material ? estoque.saldoDe(material) : 0;
+  const preenchida = contada.trim() !== '';
+  const q = numeroDe(contada);
+  const diferenca = preenchida && q >= 0 ? Math.round((q - saldo) * 1e9) / 1e9 : null;
+  return (
+    <form
+      className="cartao form-rapido"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!material) return setErro('Escolha o material.');
+        if (!preenchida || !(q >= 0)) return setErro('Informe a quantidade contada (pode ser zero).');
+        if (diferenca === null || Math.abs(diferenca) < 1e-9) return setErro('A quantidade contada é igual ao saldo do sistema: não há o que ajustar.');
+        if (!motivo.trim()) return setErro('Explique o motivo do ajuste.');
+        setErro(null);
+        setEnviando(true);
+        try {
+          const conteudo = { material_id: material, sentido: diferenca > 0 ? 'entrada' : 'saida', ajuste: true, quantidade: Math.abs(diferenca), data: hojeEmSaoPaulo(), motivo: motivo.trim() };
+          const { repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
+          codigo.concluir();
+          aoGravar(`Inventário ajustado: ${m?.nome ?? 'material'} foi de ${qtd(saldo, m?.unidade)} para ${qtd(q, m?.unidade)} (${diferenca > 0 ? 'sobra de' : 'falta de'} ${qtd(Math.abs(diferenca), m?.unidade)}).${repetido ? JA_GRAVADO : ''}`);
+          setMaterial(null);
+          setContada('');
+        } catch (err) {
+          setErro(mensagemDeErro(err));
+        }
+        setEnviando(false);
+      }}
+    >
+      <h2>Ajustar inventário</h2>
+      <p className="fino" style={{ margin: 0 }}>Conte o material na prateleira e informe o que há de verdade. O sistema grava só a diferença. Não conta como compra nem como uso em projeto.</p>
+      <SeletorMaterial estoque={estoque} valor={material} aoMudar={(id) => setMaterial(id)} />
+      {m && <p className="fino" style={{ margin: 0 }}>Saldo no sistema agora: <strong>{qtd(saldo, m.unidade)}</strong></p>}
+      <label className="campo">
+        <span className="campo-rotulo">
+          Quantidade contada{m ? ` (${m.unidade})` : ''} <span className="obrigatorio">*</span>
+        </span>
+        <input inputMode="decimal" value={contada} onChange={(e) => setContada(e.target.value)} placeholder="0" />
+        {m && diferenca !== null && (
+          <span className="campo-ajuda">
+            {Math.abs(diferenca) < 1e-9 ? 'Igual ao saldo: nada a ajustar.' : diferenca > 0 ? `Sobra de ${qtd(diferenca, m.unidade)}: vai entrar no estoque.` : `Falta de ${qtd(-diferenca, m.unidade)}: vai sair do estoque.`}
+          </span>
+        )}
+      </label>
+      <label className="campo">
+        <span className="campo-rotulo">
+          Motivo <span className="obrigatorio">*</span>
+        </span>
+        <input value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      </label>
+      {erro && <p className="erro">{erro}</p>}
+      <button type="submit" className="botao" disabled={enviando}>
+        {enviando ? 'Gravando…' : 'Confirmar ajuste'}
+      </button>
+    </form>
+  );
+}
+
 function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Estoque; inicial: string | null; projetoInicial: string | null; aoGravar: (msg: string) => void }) {
   const conexao = useConexao();
   const integrantes = useTabela('integrantes');
@@ -555,7 +621,7 @@ function FormSaida({ estoque, inicial, projetoInicial, aoGravar }: { estoque: Es
   const ativos = integrantes.lista
     .filter((i) => i.ativo !== false && (!equipe || i.equipe_id === equipe))
     .sort((a, b) => String(nomeEquipe(a.equipe_id) ?? '').localeCompare(String(nomeEquipe(b.equipe_id) ?? '')) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
-  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === projeto).sort(nomeProjeto.ordem);
+  const projetos = producao.lista.slice().sort((x, y) => Number(x.etapa === 'Concluído') - Number(y.etapa === 'Concluído') || nomeProjeto.ordem(x, y));
   return (
     <form
       className="cartao form-rapido"
@@ -724,7 +790,7 @@ export function EditorMovimentacao({ m, estoque, aoFechar }: { m: Registro; esto
   const equipe = (v('equipe_id') as string | null) ?? '';
   const equipesAtivas = equipes.lista.filter((e) => e.ativa !== false || e.id === equipe).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
   const pessoas = integrantes.lista.filter((i) => (i.ativo !== false || i.id === v('integrante_id')) && (!equipe || i.equipe_id === equipe));
-  const projetos = producao.lista.filter((p) => p.etapa !== 'Concluído' || p.id === v('producao_id')).sort(nomeProjeto.ordem);
+  const projetos = producao.lista.slice().sort((x, y) => Number(x.etapa === 'Concluído') - Number(y.etapa === 'Concluído') || nomeProjeto.ordem(x, y));
   const texto = (c: string, rotulo: string, extra: Record<string, unknown> = {}) => (
     <label className="campo">
       <span className="campo-rotulo">{rotulo}</span>
@@ -920,7 +986,9 @@ export function useDescricaoMovimentacao() {
   );
   return (m: Registro) => {
     const partes: string[] = [];
-    if (m.sentido === 'saida') {
+    if (m.ajuste) {
+      partes.push(`Ajuste de inventário (${m.sentido === 'saida' ? 'falta' : 'sobra'})`);
+    } else if (m.sentido === 'saida') {
       const p = porId.producao.get(String(m.producao_id));
       partes.push(m.destino === 'projeto' ? `Projeto: ${p ? nomeProjeto.rotulo(p) : 'projeto removido'}` : 'Uso geral');
       const i = porId.integrantes.get(String(m.integrante_id));
@@ -1007,6 +1075,15 @@ export function EntradaSaida() {
           </p>
           <FormRetorno estoque={estoque} inicial={consulta.get('material')} projetoInicial={consulta.get('projeto')} aoGravar={gravou} />
         </>
+      ) : modo === 'ajuste' ? (
+        <>
+          <p>
+            <button className="link" onClick={() => (setMensagem(null), irPara('entrada-saida'))}>
+              ← Voltar
+            </button>
+          </p>
+          <FormAjuste estoque={estoque} inicial={consulta.get('material')} aoGravar={gravou} />
+        </>
       ) : (
         <div className="botoes-grandes">
           <button className="botao-grande entrada" onClick={() => (setMensagem(null), irPara('entrada-saida', { modo: 'entrada' }))}>
@@ -1023,6 +1100,11 @@ export function EntradaSaida() {
             <span className="sinal">↩</span>
             Retorno ao estoque
             <span className="fino">Material que voltou sem ser usado</span>
+          </button>
+          <button className="botao-grande ajuste" onClick={() => (setMensagem(null), irPara('entrada-saida', { modo: 'ajuste' }))}>
+            <span className="sinal">⚖</span>
+            Ajustar inventário
+            <span className="fino">Corrigir o saldo depois de contar</span>
           </button>
         </div>
       )}
@@ -1046,9 +1128,11 @@ export function EntradaSaida() {
                     </span>
                     {pode.gravar && (
                       <span className="acoes-lancamento">
-                        <button className="secundario" onClick={() => setEditando(editando === m.id ? null : m.id)}>
-                          {editando === m.id ? 'Fechar' : 'Editar'}
-                        </button>
+                        {!m.ajuste && (
+                          <button className="secundario" onClick={() => setEditando(editando === m.id ? null : m.id)}>
+                            {editando === m.id ? 'Fechar' : 'Editar'}
+                          </button>
+                        )}
                         <button
                           className="link"
                           disabled={conexao !== 'conectado'}

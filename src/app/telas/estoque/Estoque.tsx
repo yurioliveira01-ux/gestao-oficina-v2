@@ -383,6 +383,9 @@ function FichaMaterial({ material, estoque }: { material: Registro; estoque: Dad
               <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'retorno', material: material.id })}>
                 Registrar retorno
               </button>
+              <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'ajuste', material: material.id })}>
+                Ajustar inventário
+              </button>
             </>
           )}
           {podeEditar.gravar && (
