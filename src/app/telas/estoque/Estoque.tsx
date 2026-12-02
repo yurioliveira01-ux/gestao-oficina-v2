@@ -11,6 +11,10 @@ import { EditorRegistro, FormularioNovo } from '../../componentes/Registro';
 import { api } from '../../api';
 import { data as dataBr, reais } from '../../formato';
 import { materialLabels } from '../../../regras/nucleo/custos';
+import { categoriaDoMaterial, CATEGORIAS_MATERIAL, NOME_CATEGORIA_MATERIAL, type CategoriaMaterial } from '../../../regras/categorias';
+
+/** Categoria do material: a escolhida no cadastro ou, se estiver vazia, a deduzida pelo tipo e pelo nome. */
+const categoriaDe = (m: Registro): CategoriaMaterial => ((CATEGORIAS_MATERIAL as readonly string[]).includes(String(m.categoria ?? '')) ? (m.categoria as CategoriaMaterial) : categoriaDoMaterial({ nome: String(m.nome ?? ''), tipo: m.tipo as string | null, catalogo: Boolean(m.catalogo) }));
 import { combinarEstoque, grupoDoMaterial, lerCsvMarcenPro, type LinhaEstoque } from '../../../regras/estoque';
 import { buscaMaterial, irPara, qtd, useCamposVisiveis, useConsulta, useEstoque, type Estoque as DadosEstoque } from './dados';
 import { EditorMovimentacao, useDescricaoMovimentacao } from './EntradaSaida';
@@ -50,6 +54,7 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   const veValores = usuario.perfil !== 'almoxarifado';
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState('');
+  const [categoria, setCategoria] = useState('');
   const [soBaixo, setSoBaixo] = useState(false);
   const [limite, setLimite] = useState(POR_PAGINA);
   const [novo, setNovo] = useState(false);
@@ -57,9 +62,9 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   const lista = useMemo(
     () =>
       estoque.doEstoque
-        .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!grupo || grupoDoMaterial(m) === grupo) && (!soBaixo || estoque.baixo(m)))
+        .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!grupo || grupoDoMaterial(m) === grupo) && (!categoria || categoriaDe(m) === categoria) && (!soBaixo || estoque.baixo(m)))
         .sort(maisRecentes),
-    [estoque, busca, grupo, soBaixo],
+    [estoque, busca, grupo, categoria, soBaixo],
   );
   const baixos = estoque.doEstoque.filter((m) => estoque.baixo(m)).length;
   const valorTotal = veValores
@@ -92,6 +97,17 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
             {Object.entries(materialLabels).map(([k, r]) => (
               <option key={k} value={k}>
                 {r}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="campo">
+          <span className="campo-rotulo">Categoria</span>
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <option value="">Todas</option>
+            {CATEGORIAS_MATERIAL.map((c) => (
+              <option key={c} value={c}>
+                {NOME_CATEGORIA_MATERIAL[c]}
               </option>
             ))}
           </select>
@@ -140,7 +156,7 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
                     <tr key={m.id} className="clicavel" onClick={() => irPara('estoque', { id: m.id })}>
                       <td>
                         <strong>{m.nome as string}</strong>
-                        <span className="fino bloco">{[...new Set([m.tipo, materialLabels[grupoDoMaterial(m)]].filter(Boolean).map(String))].concat(m.fornecedor ? [String(m.fornecedor)] : []).join(' · ')}</span>
+                        <span className="fino bloco">{[NOME_CATEGORIA_MATERIAL[categoriaDe(m)], ...new Set([m.tipo, materialLabels[grupoDoMaterial(m)]].filter(Boolean).map(String))].concat(m.fornecedor ? [String(m.fornecedor)] : []).join(' · ')}</span>
                       </td>
                       <td className="valor">
                         {qtd(saldo, m.unidade)} {estoque.baixo(m) && <span className="selo alerta">baixo</span>}

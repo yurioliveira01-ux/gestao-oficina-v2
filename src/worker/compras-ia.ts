@@ -7,7 +7,7 @@
 // - o texto dos itens é tratado como dado: qualquer id fora da lista enviada é descartado;
 // - sem chave, com erro de rede/HTTP ou com resposta fora do formato, tudo segue sem a IA.
 
-import { mensagemFixa, type ItemRevisar, type LinhaCompra } from '../regras/compras';
+import { candidatos, mensagemFixa, type ItemRevisar, type LinhaCompra } from '../regras/compras';
 import type { Env } from './env';
 import { alterar, type Contexto } from './registros';
 
@@ -37,70 +37,95 @@ const INSTRUCAO_MENSAGEM =
   'Liste cada material com sua quantidade e unidade, peça a confirmação do prazo de entrega e do preço, e seja cordial. ' +
   'Não invente valores nem cite nomes de clientes ou de projetos. Responda somente com o texto da mensagem.';
 
-/** Faz o pedido à API e devolve o texto da resposta, ou null em qualquer falha. */
-async function perguntar(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<string | null> {
-  if (!env.ANTHROPIC_API_KEY) return perguntarWorkersAI(env, instrucao, conteudo, maxTokens);
+/** O que a IA devolveu: o texto, ou o motivo de não ter devolvido (para a tela e o registro dizerem o que houve). */
+type RespostaIA = { texto: string } | { motivo: string };
+
+async function perguntarAnthropic(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<RespostaIA> {
   try {
     const resposta = await fetch(URL_IA, {
       method: 'POST',
-      headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY ?? '', 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({ model: MODELO_IA, max_tokens: maxTokens, system: instrucao, messages: [{ role: 'user', content: JSON.stringify(conteudo) }] }),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!resposta.ok) return null;
+    if (!resposta.ok) {
+      // O corpo do erro da API não traz dados nossos: só o tipo do problema (chave inválida, sem crédito, limite…).
+      console.error('IA da lista de compras: a Anthropic recusou', resposta.status, (await resposta.text().catch(() => '')).slice(0, 200));
+      return { motivo: `http_${resposta.status}` };
+    }
     const dados = (await resposta.json()) as { content?: { type?: string; text?: string }[] };
-    const texto = dados.content?.find((b) => b.type === 'text' && typeof b.text === 'string')?.text;
-    return texto?.trim() || null;
+    const texto = dados.content?.find((b) => b.type === 'text' && typeof b.text === 'string')?.text?.trim();
+    return texto ? { texto } : { motivo: 'sem_resposta' };
   } catch (e) {
-    console.error('IA da lista de compras', e instanceof Error ? e.message : e);
-    return null;
+    console.error('IA da lista de compras: falha de rede', e instanceof Error ? e.message : e);
+    return { motivo: 'rede' };
   }
 }
 
-/** Sem chave da Anthropic: usa o Workers AI da conta (sem chave, sem sair da Cloudflare). Qualquer falha vira null. */
-async function perguntarWorkersAI(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<string | null> {
-  if (!env.AI) return null;
+/** Usa o Workers AI da conta (sem chave, sem sair da Cloudflare). */
+async function perguntarWorkersAI(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<RespostaIA> {
+  if (!env.AI) return { motivo: 'sem_ia' };
   try {
     const saida = (await Promise.race([
       env.AI.run(MODELO_WORKERS_AI, { messages: [{ role: 'system', content: instrucao }, { role: 'user', content: JSON.stringify(conteudo) }], max_tokens: maxTokens }),
       new Promise((_, rejeitar) => setTimeout(() => rejeitar(new Error('o Workers AI não respondeu a tempo')), 20_000)),
     ])) as { response?: unknown } | null;
     const resposta = saida?.response;
-    const texto = typeof resposta === 'string' ? resposta : resposta == null ? '' : JSON.stringify(resposta);
-    return texto.trim() || null;
+    const texto = (typeof resposta === 'string' ? resposta : resposta == null ? '' : JSON.stringify(resposta)).trim();
+    return texto ? { texto } : { motivo: 'sem_resposta' };
   } catch (e) {
-    console.error('Workers AI da lista de compras', e instanceof Error ? e.message : e);
-    return null;
+    console.error('IA da lista de compras: falha no Workers AI', e instanceof Error ? e.message : e);
+    return { motivo: 'rede' };
   }
 }
 
-/** Sugere o material de cada item. Devolve só pares válidos: item enviado e material da lista enviada. */
-export async function sugerirLigacoes(
+/** Pergunta à IA: primeiro a chave da Anthropic (se existir); se ela falhar, o Workers AI da conta. */
+async function perguntar(env: Env, instrucao: string, conteudo: unknown, maxTokens: number): Promise<RespostaIA> {
+  if (!env.ANTHROPIC_API_KEY) return perguntarWorkersAI(env, instrucao, conteudo, maxTokens);
+  const primeira = await perguntarAnthropic(env, instrucao, conteudo, maxTokens);
+  if ('texto' in primeira || !env.AI) return primeira;
+  const reserva = await perguntarWorkersAI(env, instrucao, conteudo, maxTokens);
+  return 'texto' in reserva ? reserva : primeira; // se as duas falharem, vale o motivo da principal
+}
+
+export interface ResultadoSugestoes {
+  sugestoes: Sugestao[];
+  /** ok = a IA respondeu (mesmo sem achar ligação segura); sem_ia = desligada; falhou = não respondeu ou respondeu fora do formato. */
+  status: 'ok' | 'sem_ia' | 'falhou';
+  motivo?: string;
+}
+
+/** Sugere o material de cada item. Devolve só pares válidos: item enviado e material entre os candidatos enviados. */
+export async function sugerirLigacoesComStatus(
   env: Env,
   itens: ItemRevisar[],
   materiais: { id: string; nome: string; unidade: string }[],
-): Promise<Sugestao[]> {
+): Promise<ResultadoSugestoes> {
+  if (!iaConfigurada(env)) return { sugestoes: [], status: 'sem_ia' };
   const enviados = itens.filter((i) => i.motivo === 'sem_cadastro').slice(0, LIMITE_DE_ITENS);
-  if (!iaConfigurada(env) || enviados.length === 0 || materiais.length === 0) return [];
-  const texto = await perguntar(
+  // Só os materiais parecidos com os itens vão à IA (o estoque inteiro deixa o pedido enorme e impreciso).
+  const parecidos = candidatos(enviados, materiais);
+  if (enviados.length === 0 || parecidos.length === 0) return { sugestoes: [], status: 'ok' };
+  const r = await perguntar(
     env,
     INSTRUCAO_LIGACAO,
-    { itens: enviados.map((i) => ({ itemId: i.itemId, nome: i.nome, unidade: i.unidade })), materiais: materiais.map((m) => ({ id: m.id, nome: m.nome, unidade: m.unidade })) },
+    { itens: enviados.map((i) => ({ itemId: i.itemId, nome: i.nome, unidade: i.unidade })), materiais: parecidos.map((m) => ({ id: m.id, nome: m.nome, unidade: m.unidade })) },
     2000,
   );
-  if (!texto) return [];
+  if (!('texto' in r)) return { sugestoes: [], status: 'falhou', motivo: r.motivo };
+  const texto = r.texto;
   const ini = texto.indexOf('[');
   const fim = texto.lastIndexOf(']');
-  if (ini < 0 || fim <= ini) return [];
+  if (ini < 0 || fim <= ini) return { sugestoes: [], status: 'falhou', motivo: 'formato' };
   let lista: unknown;
   try {
     lista = JSON.parse(texto.slice(ini, fim + 1));
   } catch {
-    return [];
+    return { sugestoes: [], status: 'falhou', motivo: 'formato' };
   }
-  if (!Array.isArray(lista)) return [];
+  if (!Array.isArray(lista)) return { sugestoes: [], status: 'falhou', motivo: 'formato' };
   const itemOk = new Set(enviados.map((i) => i.itemId));
-  const materialOk = new Set(materiais.map((m) => m.id));
+  const materialOk = new Set(parecidos.map((m) => m.id));
   const vistos = new Set<string>();
   const saida: Sugestao[] = [];
   for (const x of lista) {
@@ -110,20 +135,25 @@ export async function sugerirLigacoes(
     vistos.add(itemId);
     saida.push({ itemId, materialId });
   }
-  return saida;
+  return { sugestoes: saida, status: 'ok' };
+}
+
+/** Só a lista de sugestões (vazia sem IA ou em falha). */
+export async function sugerirLigacoes(env: Env, itens: ItemRevisar[], materiais: { id: string; nome: string; unidade: string }[]): Promise<Sugestao[]> {
+  return (await sugerirLigacoesComStatus(env, itens, materiais)).sugestoes;
 }
 
 /** Mensagem para o fornecedor. Sem IA (ou com qualquer problema, ou se citar valores), sai o modelo fixo. */
 export async function redigirMensagem(env: Env, fornecedor: string | null, linhas: LinhaCompra[]): Promise<{ texto: string; porIA: boolean }> {
   const fixa = { texto: mensagemFixa(fornecedor, linhas), porIA: false };
-  const texto = await perguntar(
+  const r = await perguntar(
     env,
     INSTRUCAO_MENSAGEM,
     { fornecedor, materiais: linhas.map((l) => ({ nome: l.nome, quantidade: Math.round((l.comprar + l.reposicao) * 1e9) / 1e9, unidade: l.unidade })) },
     800,
   );
-  if (!texto || texto.includes('R$') || texto.length > 2000) return fixa;
-  return { texto, porIA: true };
+  if (!('texto' in r) || r.texto.includes('R$') || r.texto.length > 2000) return fixa;
+  return { texto: r.texto, porIA: true };
 }
 
 /**
@@ -153,7 +183,8 @@ export async function prepararSugestoes(ctx: Contexto, orcamentoId: string): Pro
     const itens: ItemRevisar[] = results.map((i) => ({
       itemId: i.id, orcamentoId: i.orcamento_id, producaoId: '', projeto: '', nome: (i.nome ?? '').trim(), unidade: (i.unidade ?? '').trim(), quantidade: null, motivo: 'sem_cadastro', sugestaoMaterialId: null,
     }));
-    const sugestoes = await sugerirLigacoes(ctx.env, itens, materiais);
+    const { sugestoes, status, motivo } = await sugerirLigacoesComStatus(ctx.env, itens, materiais);
+    if (status === 'falhou') console.error('agente de compras: a IA não respondeu na aprovação', motivo);
     // Quem aprovou (vendas) não edita os itens: a gravação é automática, em nome dele.
     const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
     const versoes = new Map(results.map((i) => [i.id, i.versao]));
