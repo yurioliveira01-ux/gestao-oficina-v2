@@ -11,9 +11,14 @@ import { EditorRegistro, FormularioNovo } from '../../componentes/Registro';
 import { api } from '../../api';
 import { data as dataBr, reais } from '../../formato';
 import { materialLabels } from '../../../regras/nucleo/custos';
+import { categoriaDoMaterial, CATEGORIAS_MATERIAL, NOME_CATEGORIA_MATERIAL, type CategoriaMaterial } from '../../../regras/categorias';
+
+/** Categoria do material: a escolhida no cadastro ou, se estiver vazia, a deduzida pelo tipo e pelo nome. */
+const categoriaDe = (m: Registro): CategoriaMaterial => ((CATEGORIAS_MATERIAL as readonly string[]).includes(String(m.categoria ?? '')) ? (m.categoria as CategoriaMaterial) : categoriaDoMaterial({ nome: String(m.nome ?? ''), tipo: m.tipo as string | null, catalogo: Boolean(m.catalogo) }));
 import { combinarEstoque, grupoDoMaterial, lerCsvMarcenPro, type LinhaEstoque } from '../../../regras/estoque';
 import { buscaMaterial, irPara, qtd, useCamposVisiveis, useConsulta, useEstoque, type Estoque as DadosEstoque } from './dados';
 import { EditorMovimentacao, useDescricaoMovimentacao } from './EntradaSaida';
+import { ExclusaoDeMateriais } from './Exclusao';
 
 const POR_PAGINA = 60;
 
@@ -50,17 +55,21 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   const veValores = usuario.perfil !== 'almoxarifado';
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState('');
+  const [categoria, setCategoria] = useState('');
   const [soBaixo, setSoBaixo] = useState(false);
   const [limite, setLimite] = useState(POR_PAGINA);
   const [novo, setNovo] = useState(false);
+  const [selecionados, setSelecionados] = useState<Set<string>>(() => new Set());
+  const [excluindo, setExcluindo] = useState<Registro[] | null>(null);
   const camposNovo = useCamposVisiveis('materiais', ['nome', 'tipo', 'unidade', 'fornecedor', 'descricao', 'custo_unitario', 'estoque_minimo']);
   const lista = useMemo(
     () =>
       estoque.doEstoque
-        .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!grupo || grupoDoMaterial(m) === grupo) && (!soBaixo || estoque.baixo(m)))
+        .filter((m) => (!busca.trim() || buscaMaterial(m, busca)) && (!grupo || grupoDoMaterial(m) === grupo) && (!categoria || categoriaDe(m) === categoria) && (!soBaixo || estoque.baixo(m)))
         .sort(maisRecentes),
-    [estoque, busca, grupo, soBaixo],
+    [estoque, busca, grupo, categoria, soBaixo],
   );
+  const visiveis = lista.slice(0, limite);
   const baixos = estoque.doEstoque.filter((m) => estoque.baixo(m)).length;
   const valorTotal = veValores
     ? estoque.doEstoque.reduce((t, m) => t + Math.max(0, estoque.saldoDe(m.id)) * (typeof m.custo_unitario === 'number' ? m.custo_unitario : 0), 0)
@@ -96,6 +105,17 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
             ))}
           </select>
         </label>
+        <label className="campo">
+          <span className="campo-rotulo">Categoria</span>
+          <select value={categoria} onChange={(e) => setCategoria(e.target.value)}>
+            <option value="">Todas</option>
+            {CATEGORIAS_MATERIAL.map((c) => (
+              <option key={c} value={c}>
+                {NOME_CATEGORIA_MATERIAL[c]}
+              </option>
+            ))}
+          </select>
+        </label>
         <label className="campo campo-marcar">
           <input type="checkbox" checked={soBaixo} onChange={(e) => setSoBaixo(e.target.checked)} />
           <span>Só estoque baixo</span>
@@ -115,6 +135,30 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
           aoCriar={(r) => (setNovo(false), irPara('estoque', { id: r.id }))}
         />
       )}
+      {excluindo && (
+        <ExclusaoDeMateriais
+          materiais={excluindo}
+          saldoDe={estoque.saldoDe}
+          aoConcluir={() => {
+            setExcluindo(null);
+            setSelecionados(new Set());
+          }}
+          aoCancelar={() => setExcluindo(null)}
+        />
+      )}
+      {pode.gravar && selecionados.size > 0 && !excluindo && (
+        <div className="cartao barra-de-selecao" role="status">
+          <strong>
+            {selecionados.size} {selecionados.size === 1 ? 'material selecionado' : 'materiais selecionados'}
+          </strong>
+          <button className="perigo" onClick={() => setExcluindo(estoque.doEstoque.filter((m) => selecionados.has(m.id)))}>
+            Excluir selecionados
+          </button>
+          <button className="secundario" onClick={() => setSelecionados(new Set())}>
+            Limpar seleção
+          </button>
+        </div>
+      )}
       {!estoque.doEstoque.length ? (
         <div className="cartao">
           <p>O estoque está vazio.</p>
@@ -126,35 +170,64 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
             <table className="tabela tabela-estoque">
               <thead>
                 <tr>
+                  {pode.gravar && (
+                    <th className="col-selecao">
+                      <input
+                        type="checkbox"
+                        aria-label="Selecionar todos os materiais desta página"
+                        checked={visiveis.length > 0 && visiveis.every((m) => selecionados.has(m.id))}
+                        onChange={(e) => setSelecionados(e.target.checked ? new Set([...selecionados, ...visiveis.map((m) => m.id)]) : new Set([...selecionados].filter((id) => !visiveis.some((m) => m.id === id))))}
+                      />
+                    </th>
+                  )}
                   <th>Material</th>
                   <th>Saldo</th>
                   <th className="col-min">Mínimo</th>
                   {veValores && <th className="col-custo">Custo unit.</th>}
-                  {podeMover.gravar && <th className="acoes-linha" />}
+                  {(podeMover.gravar || pode.gravar) && <th className="acoes-linha" />}
                 </tr>
               </thead>
               <tbody>
-                {lista.slice(0, limite).map((m) => {
+                {visiveis.map((m) => {
                   const saldo = estoque.saldoDe(m.id);
                   return (
-                    <tr key={m.id} className="clicavel" onClick={() => irPara('estoque', { id: m.id })}>
+                    <tr key={m.id} className={`clicavel${selecionados.has(m.id) ? ' selecionada' : ''}`} onClick={() => irPara('estoque', { id: m.id })}>
+                      {pode.gravar && (
+                        <td className="col-selecao" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`Selecionar ${String(m.nome)}`}
+                            checked={selecionados.has(m.id)}
+                            onChange={(e) => setSelecionados((atual) => (e.target.checked ? new Set(atual).add(m.id) : new Set([...atual].filter((id) => id !== m.id))))}
+                          />
+                        </td>
+                      )}
                       <td>
                         <strong>{m.nome as string}</strong>
-                        <span className="fino bloco">{[...new Set([m.tipo, materialLabels[grupoDoMaterial(m)]].filter(Boolean).map(String))].concat(m.fornecedor ? [String(m.fornecedor)] : []).join(' · ')}</span>
+                        <span className="fino bloco">{[NOME_CATEGORIA_MATERIAL[categoriaDe(m)], ...new Set([m.tipo, materialLabels[grupoDoMaterial(m)]].filter(Boolean).map(String))].concat(m.fornecedor ? [String(m.fornecedor)] : []).join(' · ')}</span>
                       </td>
                       <td className="valor">
                         {qtd(saldo, m.unidade)} {estoque.baixo(m) && <span className="selo alerta">baixo</span>}
                       </td>
                       <td className="valor col-min">{m.estoque_minimo == null ? '—' : qtd(Number(m.estoque_minimo))}</td>
                       {veValores && <td className="valor col-custo">{reais(m.custo_unitario)}</td>}
-                      {podeMover.gravar && (
+                      {(podeMover.gravar || pode.gravar) && (
                         <td className="acoes-linha" onClick={(e) => e.stopPropagation()}>
-                          <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'entrada', material: m.id })}>
-                            Entrada
-                          </button>
-                          <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: m.id })}>
-                            Saída
-                          </button>
+                          {podeMover.gravar && (
+                            <>
+                              <button className="secundario" onClick={() => irPara('entrada-saida', { modo: 'entrada', material: m.id })}>
+                                Entrada
+                              </button>
+                              <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: m.id })}>
+                                Saída
+                              </button>
+                            </>
+                          )}
+                          {pode.gravar && (
+                            <button className="perigo" aria-label={`Excluir ${String(m.nome)}`} onClick={() => setExcluindo([m])}>
+                              Excluir
+                            </button>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -277,6 +350,8 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
 
 function FichaMaterial({ material, estoque }: { material: Registro; estoque: DadosEstoque }) {
   const podeMover = usePode('movimentacoes');
+  const podeEditar = usePode('materiais');
+  const [excluindo, setExcluindo] = useState(false);
   const campos = useCamposVisiveis('materiais', ['nome', 'tipo', 'unidade', 'fornecedor', 'descricao', 'custo_unitario', 'estoque_minimo', 'link']);
   const movimentos = estoque.movimentacoes.lista.filter((m) => m.material_id === material.id).sort(maisRecentes);
   const saldo = estoque.saldoDe(material.id);
@@ -292,16 +367,26 @@ function FichaMaterial({ material, estoque }: { material: Registro; estoque: Dad
         Saldo: <strong>{qtd(saldo, material.unidade)}</strong>
         {estoque.baixo(material) && <span className="selo alerta">estoque baixo</span>} · {materialLabels[grupoDoMaterial(material)]}
       </p>
-      {podeMover.gravar && (
+      {(podeMover.gravar || podeEditar.gravar) && !excluindo && (
         <div className="acoes" style={{ justifyContent: 'flex-start', marginBottom: 18 }}>
-          <button className="primario" onClick={() => irPara('entrada-saida', { modo: 'entrada', material: material.id })}>
-            Registrar entrada
-          </button>
-          <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: material.id })}>
-            Registrar saída
-          </button>
+          {podeMover.gravar && (
+            <>
+              <button className="primario" onClick={() => irPara('entrada-saida', { modo: 'entrada', material: material.id })}>
+                Registrar entrada
+              </button>
+              <button className="secundario" disabled={saldo <= 0} onClick={() => irPara('entrada-saida', { modo: 'saida', material: material.id })}>
+                Registrar saída
+              </button>
+            </>
+          )}
+          {podeEditar.gravar && (
+            <button className="perigo" onClick={() => setExcluindo(true)}>
+              Excluir material
+            </button>
+          )}
         </div>
       )}
+      {excluindo && <ExclusaoDeMateriais materiais={[material]} saldoDe={estoque.saldoDe} aoConcluir={() => irPara('estoque')} aoCancelar={() => setExcluindo(false)} />}
       <div className="grade-duas">
         <EditorRegistro tabela="materiais" registro={material} campos={campos} titulo="Cadastro" multilinha={['descricao']} aoExcluir={() => irPara('estoque')} />
         <div className="cartao">

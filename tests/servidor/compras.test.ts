@@ -15,7 +15,7 @@ const compras = (email: string | null = YURI) => chamar(email, 'GET', '/api/comp
 const todas = (corpo: any) => corpo.grupos.flatMap((g: any) => g.linhas);
 
 const material = (extra: Record<string, unknown> = {}) =>
-  criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 100, ...extra });
+  criar('materiais', { nome: 'MDF Branco 18 mm', tipo: 'MDF', categoria: 'outros', unidade: 'chapa', fornecedor: 'Gasômetro', custo_unitario: 100, ...extra });
 const entrada = (m: any, quantidade: number) => criar('movimentacoes', { material_id: m.id, sentido: 'entrada', quantidade, data: '2026-11-30' }, MATHEUS);
 
 async function projeto(situacao = 'Aprovado', etapa = 'Projeto executivo', nome = 'Cozinha') {
@@ -135,5 +135,74 @@ describe('GET /api/compras', () => {
     expect(por(comApagado.id).sugestaoMaterialId).toBeNull();
     expect(por(comCatalogo.id).sugestaoMaterialId).toBeNull();
     expect(todas((await compras()).corpo)).toHaveLength(0);
+  });
+});
+
+describe('GET /api/compras por projeto', () => {
+  it('cada projeto leva só o que é dele; o estoque abate na ordem do término previsto', async () => {
+    const mdf = await material();
+    await entrada(mdf, 8);
+    const a = await projeto('Aprovado', 'Projeto executivo', 'Projeto A');
+    const b = await projeto('Aprovado', 'Compra de materiais', 'Projeto B');
+    await env.DB.prepare("UPDATE producao SET termino_previsto = '2026-12-05' WHERE id = ?").bind(a.p.id).run();
+    await env.DB.prepare("UPDATE producao SET termino_previsto = '2026-12-20' WHERE id = ?").bind(b.p.id).run();
+    await itemDe(a.o, await ambiente(a.o, 'A', true), mdf, 6);
+    await itemDe(b.o, await ambiente(b.o, 'B', true), mdf, 6);
+    const { projetos } = (await compras()).corpo;
+    expect(projetos.map((p: any) => p.nome)).toEqual(['Projeto A', 'Projeto B']);
+    expect(projetos[0].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 6, comprar: 0 }]);
+    expect(projetos[1].linhas).toMatchObject([{ materialId: mdf.id, precisa: 6, saldo: 8, doEstoque: 2, comprar: 4, custoEstimado: 400 }]);
+    expect(projetos[1].custoEstimado).toBe(400);
+  });
+
+  it('o almoxarifado recebe as listas dos projetos sem nenhum valor', async () => {
+    const mdf = await material({ estoque_minimo: 2 });
+    const { o } = await projeto();
+    await itemDe(o, await ambiente(o, 'A', true), mdf, 6);
+    const almox = await compras(MATHEUS);
+    expect(almox.corpo.projetos[0].linhas[0].custoEstimado).toBeNull();
+    expect(almox.corpo.projetos[0].custoEstimado).toBeNull();
+    expect(almox.corpo.reposicao.every((r: any) => r.custoEstimado === null)).toBe(true);
+    const bruto = JSON.stringify(almox.corpo).replaceAll('custoEstimado', '');
+    expect(bruto.toLowerCase()).not.toContain('custo');
+    expect(bruto).not.toContain('R$');
+  });
+});
+
+describe('fornecedor pela categoria do material', () => {
+  it('MDF sem fornecedor, ferragens na HD Ferragens, puxadores na Italyline e LED no Mercado Livre', async () => {
+    const mdf = await material({ nome: 'MDF Branco 18 mm', categoria: 'mdf', fornecedor: 'Gasômetro' });
+    const dob = await material({ nome: 'Dobradiça curva', categoria: 'ferragens', unidade: 'un', fornecedor: 'JKV' });
+    const pux = await material({ nome: 'Puxador IL808-030', categoria: 'puxadores', unidade: 'un', fornecedor: null });
+    const led = await material({ nome: 'Fita de Led 5m', categoria: 'led', unidade: 'un', fornecedor: 'Casa do Marceneiro' });
+    const { o } = await projeto();
+    const a = await ambiente(o, 'A', true);
+    for (const m of [mdf, dob, pux, led]) await itemDe(o, a, m, 2, { unidade: m.unidade });
+    const r = await compras(YURI);
+    expect(r.corpo.projetos[0].linhas.map((l: any) => [l.nome, l.fornecedor, l.grupo])).toEqual([
+      ['Dobradiça curva', 'HD Ferragens', 'ferragens'],
+      ['Puxador IL808-030', 'Italyline', 'puxadores'],
+      ['Fita de Led 5m', 'Mercado Livre', 'led'],
+      ['MDF Branco 18 mm', null, 'mdf'],
+    ]);
+    expect(r.corpo.grupos.map((g: any) => [g.fornecedor, g.categoria ?? null])).toEqual([['HD Ferragens', null], ['Italyline', null], ['Mercado Livre', null], [null, 'mdf']]);
+  });
+
+  it('sem categoria no cadastro, vale o palpite pelo tipo e pelo nome', async () => {
+    const led = await material({ nome: 'Fonte de Led Chaveada 12v', tipo: 'insumos', categoria: null, unidade: 'un', fornecedor: null });
+    const { o } = await projeto();
+    await itemDe(o, await ambiente(o, 'A', true), led, 1, { unidade: 'un' });
+    expect((await compras(YURI)).corpo.projetos[0].linhas[0]).toMatchObject({ fornecedor: 'Mercado Livre', grupo: 'led' });
+  });
+
+  it('o almoxarifado escolhe a categoria; categoria inválida é recusada; o custo não muda', async () => {
+    const m = await material({ nome: 'Dobradiça', categoria: null });
+    const ok = await chamar(MATHEUS, 'PATCH', `/api/t/materiais/${m.id}`, { versao: m.versao, dados: { categoria: 'ferragens' } });
+    expect(ok.status, JSON.stringify(ok.corpo)).toBe(200);
+    expect(ok.corpo.registro.categoria).toBe('ferragens');
+    const ruim = await chamar(YURI, 'PATCH', `/api/t/materiais/${m.id}`, { versao: ok.corpo.registro.versao, dados: { categoria: 'madeira' } });
+    expect(ruim.status).toBe(422);
+    const depois = await env.DB.prepare('SELECT custo_unitario, categoria FROM materiais WHERE id = ?').bind(m.id).first<any>();
+    expect(depois).toEqual({ custo_unitario: 100, categoria: 'ferragens' });
   });
 });

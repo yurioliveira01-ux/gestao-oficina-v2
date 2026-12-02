@@ -30,7 +30,7 @@ export function useResumoDosProjetos() {
       return { projeto, financas: calcularFinancas(projeto, doProjeto, nomeEquipe), venda: vendaAprovada(projeto.o) };
     });
   }, [projetos.lista, extras.lista, equipes.lista]);
-  return { lista, carregada: projetos.carregada, hoje: projetos.hoje };
+  return { lista, carregada: projetos.carregada, hoje: projetos.hoje, cal: projetos.cal };
 }
 
 export const anosDe = (datas: unknown[], atual: string) =>

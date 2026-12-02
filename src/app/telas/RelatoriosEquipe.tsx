@@ -1,4 +1,4 @@
-// Relatórios de equipe (administrador), por mês: entregas, valor e lucro direto, custo mensal
+// Relatórios de equipe (administrador): projetos em andamento (início, tempo para finalizar) e, por mês, entregas, valor e lucro direto, custo mensal
 // (regular + horas extras das despesas extras), pontualidade e manutenções/pós-vendas. Mesmas contas do v84.
 
 import { useEffect, useRef, useState } from 'react';
@@ -14,6 +14,9 @@ import { cents, itemTotal } from '../../regras/nucleo/precificacao';
 import { inMonth, teamPerformance } from '../../regras/nucleo/relatorios';
 import { entregasDaProducao } from '../../regras/financeiro';
 import { useResumoDosProjetos } from './financeiro/dados';
+import { ProjetosEmAndamento } from './ProjetosEmAndamento';
+import { ProjetosFinalizados } from './ProjetosFinalizados';
+import { usePlanoDeEquipes } from './plano';
 
 /** Soma que só existe quando todos os valores existem (um traço indica dado pendente, como no v84). */
 const somaCompleta = (valores: (number | undefined)[]) => (valores.every((v) => Number.isFinite(v)) ? cents(valores.reduce<number>((t, v) => t + (v as number), 0)) : undefined);
@@ -66,7 +69,8 @@ function CustoRegular({ equipe, mes, registro, padrao }: { equipe: Registro; mes
 
 export function RelatoriosEquipe() {
   const [mes, setMes] = useState(hojeEmSaoPaulo().slice(0, 7));
-  const { lista: resumos, carregada } = useResumoDosProjetos();
+  const { lista: resumos, carregada, hoje, cal } = useResumoDosProjetos();
+  const { porOrcamento: agenda } = usePlanoDeEquipes();
   const equipesT = useTabela('equipes');
   const custos = useTabela('custos_mensais_equipe');
   const extras = useTabela('despesas_extras');
@@ -84,10 +88,11 @@ export function RelatoriosEquipe() {
   const concluidos = doMes
     .map((e) => ({ entrega: e, resumo: porProducao.get(e.producaoId), registro: producao.lista.find((p) => p.id === e.producaoId)! }))
     .sort((a, b) => maisRecentes(a.registro, b.registro));
-  const porEquipe = nomes.map((n) => {
-    const lista = concluidos.filter((c) => c.entrega.team === n);
-    return { equipe: n, quantos: lista.length, venda: somaCompleta(lista.map((c) => c.resumo?.financas?.sale)), lucro: somaCompleta(lista.map((c) => c.resumo?.financas?.profit)) };
-  });
+  const linhaDaEquipe = (nome: string, lista: typeof concluidos) => ({ equipe: nome, quantos: lista.length, venda: somaCompleta(lista.map((c) => c.resumo?.financas?.sale)), lucro: somaCompleta(lista.map((c) => c.resumo?.financas?.profit)) });
+  const porEquipe = nomes.map((n) => linhaDaEquipe(n, concluidos.filter((c) => c.entrega.team === n)));
+  // Concluídos do mês sem equipe (ou de equipe que não está mais ativa) entram numa linha própria, para o total fechar.
+  const semEquipeNoMes = concluidos.filter((c) => !nomes.includes(c.entrega.team ?? ''));
+  const linhasPorEquipe = semEquipeNoMes.length ? [...porEquipe, linhaDaEquipe('Sem equipe', semEquipeNoMes)] : porEquipe;
   // Horas extras: despesas extras do tipo hora extra com data no mês, pela equipe do lançamento (ou do projeto).
   const equipeDoProjeto = (producaoId: unknown) => porProducao.get(String(producaoId))?.projeto.equipe?.nome as string | undefined;
   const horasExtras = extras.lista.filter((x) => x.tipo === 'hora-extra' && inMonth(x.data ?? diaEmSaoPaulo(x.criado_em), mes));
@@ -120,6 +125,8 @@ export function RelatoriosEquipe() {
         <p className="fino">Carregando…</p>
       ) : (
         <>
+          <ProjetosEmAndamento resumos={resumos} hoje={hoje} cal={cal} agenda={agenda} />
+          <ProjetosFinalizados resumos={resumos} />
           <div>
             <div className="cartao">
               <h2>Entregas por equipe no mês</h2>
@@ -134,7 +141,7 @@ export function RelatoriosEquipe() {
                     </tr>
                   </thead>
                   <tbody>
-                    {porEquipe.map((r) => (
+                    {linhasPorEquipe.map((r) => (
                       <tr key={r.equipe}>
                         <td>{r.equipe}</td>
                         <td className="valor">{r.quantos}</td>
