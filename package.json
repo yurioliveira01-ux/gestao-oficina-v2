@@ -16,6 +16,7 @@
     "icones": "node scripts/gerar-icones.cjs"
   },
   "dependencies": {
+    "fflate": "^0.8.3",
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "pdf-lib": "^1.17.1",

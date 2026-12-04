@@ -11,6 +11,7 @@ import { approvedQuoteSale } from '../../../regras/nucleo/custos';
 import { condicoesDePagamento } from '../../../regras/orcamento';
 import { baixarArquivo, gerarPropostaPdf } from '../../pdf';
 import { situacaoMostrada, tituloOrcamento, type Orcamento } from './dados';
+import { CartaoContrato } from './Contrato';
 
 const MANUAIS = ['Rascunho', 'Enviado', 'Recusado'];
 
@@ -313,6 +314,7 @@ export function AbaAprovacao({ o }: { o: Orcamento }) {
           {r.situacao === 'Rascunho' && ' Ao gerar o PDF, o orçamento passa de Rascunho para Enviado.'}
         </p>
       </div>
+      <CartaoContrato o={o} />
       {aviso && (
         <p className="aviso-colega" role="status">
           {aviso}

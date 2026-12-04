@@ -84,6 +84,10 @@ export const TABELAS = {
     campos: {
       nome: t('Nome', { obrigatorio: true }),
       documento: t('CPF/CNPJ'),
+      rg: t('RG'),
+      estado_civil: t('Estado civil'),
+      nacionalidade: t('Nacionalidade'),
+      profissao: t('Profissão'),
       nascimento: d('Data de nascimento'),
       telefone: t('Telefone'),
       email: t('E-mail'),
