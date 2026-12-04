@@ -44,7 +44,7 @@ const R = String(Date.now()).slice(-6);
   for (const [rotulo, valor] of Object.entries(esperado)) { const real = await cartao.locator('label').filter({ hasText: new RegExp('^' + rotulo) }).first().locator('input, textarea').first().inputValue().catch(() => '?'); if (real !== valor) erros.push(`${rotulo}: "${real}" ≠ "${valor}"`); }
   erros.length ? falha('campos pré-preenchidos: ' + erros.join(' | ')) : ok('o contrato abre já preenchido com cliente, endereço, projeto e prazo do sistema');
   const itens = await p.getByLabel(/Itens do projeto/).inputValue();
-  itens === 'Cozinha\nCloset' ? ok('os itens começam com os ambientes do orçamento') : falha('itens: ' + JSON.stringify(itens));
+  itens.split('\n').length === 2 && itens.startsWith('Cozinha: interno na cor Branco') && itens.split('\n')[1].startsWith('Closet: ') && itens.split('\n').every((l) => l.endsWith('conforme imagens anexadas ao contrato.')) ? ok('os itens começam com o descritivo de cada ambiente, no padrão') : falha('itens: ' + JSON.stringify(itens));
   const valor = await p.getByLabel(/Valor total/).inputValue();
   /^\d+,\d{2}$/.test(valor) ? ok(`o valor total vem do orçamento (R$ ${valor})`) : falha('valor: ' + valor);
   (await p.getByText(/Faltam no cadastro: RG/).count()) ? ok('avisa que falta o RG no cadastro do cliente') : falha('sem aviso do RG');
