@@ -109,12 +109,12 @@ describe('saldo nunca negativo', () => {
 });
 
 describe('regras das entradas e saídas', () => {
-  it('almoxarifado lança entrada sem custo (fica aguardando custo) e não pode informar valor', async () => {
+  it('almoxarifado lança entrada sem custo (fica aguardando custo) ou já com o custo', async () => {
     const m = await material();
     const r = await entrada(MATHEUS, m, 3, { fornecedor: 'Leo Madeiras', nota_numero: '123' });
     expect(r.status).toBe(201);
-    expect(r.corpo.registro).not.toHaveProperty('custo_unitario');
-    expect((await entrada(MATHEUS, m, 3, { custo_unitario: 1 })).status).toBe(403);
+    expect(r.corpo.registro.custo_unitario).toBeNull();
+    expect((await entrada(MATHEUS, m, 3, { custo_unitario: 1 })).status).toBe(201);
     const bruto = await env.DB.prepare('SELECT custo_unitario FROM movimentacoes WHERE id = ?').bind(r.corpo.registro.id).first();
     expect(bruto!.custo_unitario).toBeNull();
     const admin = await chamar(YURI, 'PATCH', `/api/t/movimentacoes/${r.corpo.registro.id}`, { versao: 1, dados: { custo_unitario: 4.8 } });
@@ -179,10 +179,10 @@ describe('regras das entradas e saídas', () => {
     expect(vendas.corpo.registros).toHaveLength(2 + semeados);
     const almox = await chamar(MATHEUS, 'GET', '/api/t/materiais');
     expect(almox.corpo.registros).toHaveLength(1);
-    expect(almox.corpo.registros[0]).not.toHaveProperty('custo_unitario');
-    // O almoxarifado cadastra material novo, sem custo.
+    expect(almox.corpo.registros[0]).toHaveProperty('custo_unitario');
+    // O almoxarifado cadastra material novo, com ou sem custo.
     expect((await chamar(MATHEUS, 'POST', '/api/t/materiais', { dados: { nome: 'Cola PVA', tipo: 'Cola', unidade: 'kg' } })).status).toBe(201);
-    expect((await chamar(MATHEUS, 'POST', '/api/t/materiais', { dados: { nome: 'Cola', unidade: 'kg', custo_unitario: 3 } })).status).toBe(403);
+    expect((await chamar(MATHEUS, 'POST', '/api/t/materiais', { dados: { nome: 'Cola', unidade: 'kg', custo_unitario: 3 } })).status).toBe(201);
   });
 });
 

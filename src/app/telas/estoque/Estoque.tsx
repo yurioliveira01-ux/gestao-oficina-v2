@@ -52,7 +52,7 @@ function Saldos({ estoque }: { estoque: DadosEstoque }) {
   const pode = usePode('materiais');
   const podeMover = usePode('movimentacoes');
   const usuario = useUsuario();
-  const veValores = usuario.perfil !== 'almoxarifado';
+  const veValores = true;
   const [busca, setBusca] = useState('');
   const [grupo, setGrupo] = useState('');
   const [categoria, setCategoria] = useState('');
@@ -263,7 +263,7 @@ function LinhaMovimento({
   descrever: (m: Registro) => string;
 }) {
   const usuario = useUsuario();
-  const veValores = usuario.perfil !== 'almoxarifado';
+  const veValores = true;
   const mat = estoque.material(m.material_id);
   const entrada = m.sentido !== 'saida';
   return (
@@ -326,7 +326,7 @@ function TabelaMovimentos({ lista, estoque, mostrarMaterial }: { lista: Registro
               {mostrarMaterial && <th>Material</th>}
               <th>Qtd.</th>
               <th>Detalhes</th>
-              {usuario.perfil !== 'almoxarifado' && <th>Custo unit.</th>}
+              <th>Custo unit.</th>
               {pode.gravar && <th />}
             </tr>
           </thead>

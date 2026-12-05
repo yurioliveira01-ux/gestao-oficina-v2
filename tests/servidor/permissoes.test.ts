@@ -62,27 +62,31 @@ describe('perfis (tabela "Perfis e permissões" da especificação)', () => {
     expect(vendas).not.toHaveProperty('custo_real_mdf');
     const almox = (await chamar(MATHEUS, 'GET', '/api/t/producao')).corpo.registros[0];
     expect(Object.keys(almox).sort()).toEqual(
-      ['alterado_em', 'alterado_por', 'cliente_id', 'criado_em', 'criado_por', 'equipe_id', 'etapa', 'excluido_em', 'id', 'nome_projeto', 'orcamento_id', 'versao'].sort(),
+      ['alterado_em', 'alterado_por', 'cliente_id', 'criado_em', 'criado_por', 'custo_real_ferragens', 'custo_real_mdf', 'equipe_id', 'etapa', 'excluido_em', 'id', 'nome_projeto', 'orcamento_id', 'versao'].sort(),
     );
+    // O almoxarifado lança o custo real do projeto, mas não muda etapa nem vê orçamento (onde está o valor da venda).
+    const id = criado.corpo.registro.id;
+    expect((await chamar(MATHEUS, 'PATCH', `/api/t/producao/${id}`, { versao: 1, dados: { custo_real_ferragens: 320 } })).status).toBe(200);
+    expect((await chamar(MATHEUS, 'PATCH', `/api/t/producao/${id}`, { versao: 2, dados: { etapa: 'Montagem' } })).status).toBe(403);
+    expect((await chamar(MATHEUS, 'GET', '/api/t/orcamentos')).status).toBe(403);
     expect((await chamar(TAINA, 'PATCH', `/api/t/producao/${criado.corpo.registro.id}`, { versao: 1, dados: { etapa: 'Montagem' } })).status).toBe(403);
   });
 
-  it('almoxarifado lança quantidades sem valores; o custo fica "aguardando"', async () => {
+  it('almoxarifado lança quantidades e também o custo dos materiais', async () => {
     const material = await chamar(YURI, 'POST', '/api/t/materiais', { dados: { nome: 'MDF Branco 15 mm', unidade: 'chapa', custo_unitario: 250 } });
-    const visto = (await chamar(MATHEUS, 'GET', `/api/t/materiais/${material.corpo.registro.id}`)).corpo.registro;
-    expect(visto).not.toHaveProperty('custo_unitario');
+    const id = material.corpo.registro.id;
+    expect((await chamar(MATHEUS, 'GET', `/api/t/materiais/${id}`)).corpo.registro.custo_unitario).toBe(250);
+    expect((await chamar(MATHEUS, 'PATCH', `/api/t/materiais/${id}`, { versao: 1, dados: { custo_unitario: 260 } })).status).toBe(200);
 
-    const entrada = { material_id: material.corpo.registro.id, sentido: 'entrada', quantidade: 10, data: '2026-11-27', nota_numero: '123' };
-    const ok = await chamar(MATHEUS, 'POST', '/api/t/movimentacoes', { dados: entrada });
-    expect(ok.status).toBe(201);
-    expect(ok.corpo.registro).not.toHaveProperty('custo_unitario');
-
-    const comValor = await chamar(MATHEUS, 'POST', '/api/t/movimentacoes', { dados: { ...entrada, custo_unitario: 99 } });
-    expect(comValor.status).toBe(403);
-    expect(comValor.corpo.erro).toBe('campo_sem_permissao');
-
-    const admin = (await chamar(YURI, 'GET', '/api/t/movimentacoes')).corpo.registros[0];
-    expect(admin.custo_unitario).toBeNull();
+    const entrada = { material_id: id, sentido: 'entrada', quantidade: 10, data: '2026-11-27', nota_numero: '123' };
+    const semCusto = await chamar(MATHEUS, 'POST', '/api/t/movimentacoes', { dados: entrada });
+    expect(semCusto.status).toBe(201);
+    expect(semCusto.corpo.registro.custo_unitario).toBeNull(); // sem custo: fica aguardando custo
+    const comCusto = await chamar(MATHEUS, 'POST', '/api/t/movimentacoes', { dados: { ...entrada, custo_unitario: 99 } });
+    expect(comCusto.status).toBe(201);
+    expect(comCusto.corpo.registro.custo_unitario).toBe(99);
+    // Preencher o custo de uma entrada que estava aguardando.
+    expect((await chamar(MATHEUS, 'PATCH', `/api/t/movimentacoes/${semCusto.corpo.registro.id}`, { versao: 1, dados: { custo_unitario: 98 } })).status).toBe(200);
   });
 
   it('anexos: almoxarifado vê os do briefing, não os detalhamentos', async () => {

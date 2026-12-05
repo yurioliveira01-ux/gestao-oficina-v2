@@ -286,6 +286,7 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
   const podeExtra = usePode('despesas_extras');
   const podeAnexos = usePode('anexos');
   const podeNotas = usePode('notas_fiscais');
+  const podeCustoReal = u.perfil === 'administrador' || u.perfil === 'almoxarifado';
   const podeMov = usePode('movimentacoes');
   const [erro, setErro] = useState<string | null>(null);
   const p = projeto.p;
@@ -464,7 +465,21 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
         </div>
       )}
       {aba === 'estoque' && podeMov.ler && <SaidasDoProjeto producaoId={p.id} admin={admin} podeLancar={podeMov.gravar} />}
-      {aba === 'notas' && podeNotas.ler && <NotasFiscais producaoId={p.id} />}
+      {aba === 'notas' && podeNotas.ler && (
+        <>
+          {podeCustoReal && (
+            <div className="cartao">
+              <h2>Custo real do projeto</h2>
+              <p className="fino">Some as notas fiscais anexadas abaixo e informe o custo real de cada grupo.</p>
+              <div className="grade-campos">
+                <CampoAuto tabela="producao" registro={p} campo="custo_real_mdf" />
+                <CampoAuto tabela="producao" registro={p} campo="custo_real_ferragens" />
+              </div>
+            </div>
+          )}
+          <NotasFiscais producaoId={p.id} />
+        </>
+      )}
       {aba === 'arquivos' && (
         <div className="cartao">
           {briefingsDoProjeto.length ? (
