@@ -4,9 +4,18 @@
 import { alterar, criar, registrarGancho, type Contexto } from './registros';
 import type { Registro } from '../shared/tabelas';
 import { prepararSugestoes } from './compras-ia';
+import { ErroApi } from './conversao';
 
 registrarGancho('producao', {
   async antes(ctx, acao, atual, dados) {
+    // Todo projeto finalizado conta para uma equipe: sem equipe marcada, não finaliza.
+    // (Projeto antigo já finalizado e sem equipe continua editável; a regra vale ao finalizar, ao criar finalizado e ao tirar a equipe.)
+    const etapa = 'etapa' in dados ? dados.etapa : atual?.etapa;
+    const equipe = 'equipe_id' in dados ? dados.equipe_id : atual?.equipe_id;
+    const mexeu = acao === 'criar' || ('etapa' in dados && dados.etapa !== atual?.etapa) || 'equipe_id' in dados;
+    if (etapa === 'Concluído' && !equipe && mexeu) {
+      throw new ErroApi(422, 'equipe_obrigatoria', 'Marque a equipe do projeto antes de finalizar: todo projeto finalizado precisa contar para uma equipe.', { campo: 'equipe_id' });
+    }
     // Ligou (ou trocou) o orçamento sem informar o cliente: vale o cliente do orçamento.
     const ligou = acao === 'criar' || dados.orcamento_id !== atual?.orcamento_id;
     if (dados.orcamento_id && ligou && !('cliente_id' in dados)) {

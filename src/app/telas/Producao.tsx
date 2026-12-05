@@ -79,27 +79,59 @@ export function calcularFinancas(projeto: Projeto, extrasDoProjeto: Registro[], 
 function SeletorEtapa({ projeto, hoje }: { projeto: Projeto; hoje: string }) {
   const pode = usePode('producao');
   const conexao = useConexao();
+  const equipes = useTabela('equipes');
   const [erro, setErro] = useState<string | null>(null);
+  // Finalizar exige equipe: sem equipe marcada, a pessoa escolhe aqui antes de concluir.
+  const [escolhendoEquipe, setEscolhendoEquipe] = useState(false);
+  async function mudar(etapa: string, equipeId?: string) {
+    setErro(null);
+    try {
+      const nomeEquipe = (equipeId ? (equipes.lista.find((q) => q.id === equipeId)?.nome as string | undefined) : undefined) ?? (projeto.equipe?.nome as string | undefined);
+      const mudanca = mudancaDeEtapa(projeto.p, etapa, hoje, projeto.prazo, nomeEquipe, projeto.o?.calc.projeto);
+      await dados.alterar('producao', projeto.p, equipeId ? { ...mudanca, equipe_id: equipeId } : mudanca);
+      setEscolhendoEquipe(false);
+    } catch (err) {
+      setErro(mensagemDeErro(err));
+    }
+  }
+  const desabilitado = !pode.gravar || conexao !== 'conectado';
   return (
     <>
       <select
         aria-label={`Etapa de ${projeto.p.nome_projeto}`}
         value={String(projeto.p.etapa)}
-        disabled={!pode.gravar || conexao !== 'conectado'}
+        disabled={desabilitado}
         onClick={(e) => e.stopPropagation()}
-        onChange={async (e) => {
-          setErro(null);
-          try {
-            await dados.alterar('producao', projeto.p, mudancaDeEtapa(projeto.p, e.target.value, hoje, projeto.prazo, projeto.equipe?.nome as string, projeto.o?.calc.projeto));
-          } catch (err) {
-            setErro(mensagemDeErro(err));
+        onChange={(e) => {
+          if (e.target.value === 'Concluído' && projeto.p.etapa !== 'Concluído' && !projeto.p.equipe_id) {
+            setErro(null);
+            setEscolhendoEquipe(true);
+            return;
           }
+          setEscolhendoEquipe(false);
+          void mudar(e.target.value);
         }}
       >
         {ETAPAS_PRODUCAO.map((x) => (
           <option key={x}>{x}</option>
         ))}
       </select>
+      {escolhendoEquipe && (
+        <span className="erro" onClick={(e) => e.stopPropagation()}>
+          Para finalizar, marque a equipe do projeto:{' '}
+          <select aria-label={`Equipe para finalizar ${projeto.p.nome_projeto}`} defaultValue="" disabled={desabilitado} onChange={(e) => e.target.value && void mudar('Concluído', e.target.value)}>
+            <option value="">Escolha a equipe…</option>
+            {equipes.lista.map((q) => (
+              <option key={q.id} value={q.id}>
+                {q.nome as string}
+              </option>
+            ))}
+          </select>{' '}
+          <button type="button" onClick={() => setEscolhendoEquipe(false)}>
+            Cancelar
+          </button>
+        </span>
+      )}
       {erro && <span className="erro">{erro}</span>}
     </>
   );

@@ -75,6 +75,9 @@ const valor = (t) => Number(t.replace(/[^\d,-]/g, '').replace(',', '.'));
   // Conclusão
   await p.goto(B + '/#/producao');
   await p.getByLabel('Etapa de ' + nome).first().selectOption('Concluído');
+  // Sem equipe marcada, a tela pede a equipe antes de finalizar.
+  const pedido = p.getByLabel('Equipe para finalizar ' + nome);
+  if (await pedido.count()) await pedido.selectOption({ index: 1 });
   await p.getByRole('button', { name: /Finalizados/ }).click();
   await p.locator('.kanban-cartao', { hasText: nome }).first().waitFor({ timeout: 5000 }).then(() => ok('projeto concluído aparece em Finalizados')).catch(() => falha('não foi para Finalizados'));
   await foto(p, '05-finalizados');
