@@ -20,7 +20,9 @@ const entrada = (m: any, quantidade: number) => criar('movimentacoes', { materia
 
 async function projeto(situacao = 'Aprovado', etapa = 'Projeto executivo', nome = 'Cozinha') {
   const o = await criar('orcamentos', { nome_projeto: nome, modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao }, TAINA);
-  const p = await criar('producao', { orcamento_id: o.id, nome_projeto: nome, etapa });
+  // Finalizar exige equipe; aqui o teste só quer um projeto já concluído.
+  const equipe = etapa === 'Concluído' ? (await criar('equipes', { nome: `Equipe ${nome}` })).id : undefined;
+  const p = await criar('producao', { orcamento_id: o.id, nome_projeto: nome, etapa, ...(equipe ? { equipe_id: equipe } : {}) });
   return { o, p };
 }
 const ambiente = (o: any, nome: string, aprovado = false) => criar('orcamento_ambientes', { orcamento_id: o.id, nome, ordem: 0, aprovado }, TAINA);
