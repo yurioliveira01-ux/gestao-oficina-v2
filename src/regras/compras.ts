@@ -155,12 +155,12 @@ function resumo(texto: string) {
 
 const FORNECEDOR_FERRAGENS = 'HD Ferragens';
 const FORNECEDOR_PUXADORES = 'Italyline';
-const FORNECEDOR_LED = 'Mercado Livre';
+const FORNECEDOR_LED = 'Mercado Livre'; // LED e acessórios de LED; também recebe o que é de "outros" sem fornecedor no cadastro
 
 /**
  * Quem vende cada material, pela regra da oficina (vale sobre o fornecedor do cadastro):
  * LED e acessórios de LED → Mercado Livre; puxadores (nome "puxador" ou código IL) → Italyline;
- * MDF e fita de borda → sem fornecedor; ferragens → HD Ferragens. O resto fica com o fornecedor cadastrado.
+ * MDF e fita de borda → sem fornecedor; ferragens → HD Ferragens. "Outros" fica com o fornecedor cadastrado ou, sem ele, Mercado Livre.
  * A ordem importa: LED vence puxador, que vence ferragens. Ferramenta para puxador (fresa, gabarito) não é puxador.
  */
 export function fornecedorDeCompra(m: { nome: string; tipo?: string | null; fornecedor?: string | null; categoria?: string | null; catalogo?: boolean | null }): { fornecedor: string | null; grupo: GrupoDeCompra } {
@@ -170,7 +170,8 @@ export function fornecedorDeCompra(m: { nome: string; tipo?: string | null; forn
   if (grupo === 'puxadores') return { fornecedor: FORNECEDOR_PUXADORES, grupo };
   if (grupo === 'ferragens') return { fornecedor: FORNECEDOR_FERRAGENS, grupo };
   if (grupo === 'mdf' || grupo === 'fita_de_borda') return { fornecedor: null, grupo }; // sem fornecedor definido
-  return { fornecedor: texto(m.fornecedor) || null, grupo };
+  // Outros: o fornecedor do cadastro, se houver; senão, Mercado Livre.
+  return { fornecedor: texto(m.fornecedor) || FORNECEDOR_LED, grupo };
 }
 
 const SEM_FORNECEDOR_DEFINIDO: readonly GrupoDeCompra[] = ['mdf', 'fita_de_borda'];
