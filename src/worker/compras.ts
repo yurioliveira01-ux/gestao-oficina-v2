@@ -39,8 +39,8 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
     }>();
 
   const materiais = await db
-    .prepare('SELECT id, nome, unidade, fornecedor, custo_unitario, estoque_minimo, catalogo FROM materiais WHERE excluido_em IS NULL')
-    .all<{ id: string; nome: string; unidade: string; fornecedor: string | null; custo_unitario: number | null; estoque_minimo: number | null; catalogo: number }>();
+    .prepare('SELECT id, nome, tipo, categoria, unidade, fornecedor, custo_unitario, estoque_minimo, catalogo FROM materiais WHERE excluido_em IS NULL')
+    .all<{ id: string; nome: string; tipo: string | null; categoria: string | null; unidade: string; fornecedor: string | null; custo_unitario: number | null; estoque_minimo: number | null; catalogo: number }>();
 
   const saldos = await db
     .prepare(`SELECT material_id, SUM(CASE WHEN sentido = 'saida' THEN -quantidade ELSE quantidade END) AS saldo FROM movimentacoes WHERE excluido_em IS NULL GROUP BY material_id`)
@@ -66,7 +66,7 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
       materialId: i.material_id, sugestaoMaterialId: i.material_sugerido_id, nome: i.nome, unidade: i.unidade, quantidade: i.quantidade, perda: i.perda ?? 0,
     })),
     materiais: materiais.results.map((m) => ({
-      id: m.id, nome: m.nome, unidade: m.unidade, fornecedor: m.fornecedor, custoUnitario: m.custo_unitario, estoqueMinimo: m.estoque_minimo, catalogo: m.catalogo === 1,
+      id: m.id, nome: m.nome, tipo: m.tipo, categoria: m.categoria, unidade: m.unidade, fornecedor: m.fornecedor, custoUnitario: m.custo_unitario, estoqueMinimo: m.estoque_minimo, catalogo: m.catalogo === 1,
     })),
     saldos: new Map(saldos.results.map((s) => [s.material_id, s.saldo])),
     retirado: new Map(retirado.results.map((r) => [`${r.producao_id}|${r.material_id}`, r.total])),

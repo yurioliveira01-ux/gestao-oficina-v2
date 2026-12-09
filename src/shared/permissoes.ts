@@ -72,7 +72,7 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
     vendas: VE,
     almoxarifado: {
       ler: 'sem_valores',
-      gravar: ['nome', 'tipo', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
+      gravar: ['nome', 'tipo', 'categoria', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
       linhas: { sql: 'catalogo = 0', js: (r) => !r.catalogo },
     },
   },

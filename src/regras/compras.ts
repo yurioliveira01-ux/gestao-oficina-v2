@@ -5,6 +5,8 @@
 // o saldo (nunca abaixo de zero) é reservado por ordem de projeto; o estoque mínimo gera reposição;
 // item sem cadastro, de catálogo, com unidade diferente ou sem quantidade positiva vai para "Revisar".
 
+import { categoriaDoMaterial, CATEGORIAS_MATERIAL, type CategoriaMaterial } from './categorias';
+
 export interface ProjetoEntrada {
   producaoId: string;
   orcamentoId: string;
@@ -36,6 +38,10 @@ export interface MaterialEntrada {
   custoUnitario: number | null;
   estoqueMinimo: number | null;
   catalogo: boolean;
+  /** Tipo do cadastro (mdf, fita_de_borda, ferragens, puxadores, insumos…): decide o fornecedor. */
+  tipo?: string | null;
+  /** Categoria escolhida no cadastro (vale sobre o palpite pelo tipo e pelo nome). */
+  categoria?: string | null;
 }
 
 export interface EntradaCompras {
@@ -77,6 +83,7 @@ export interface LinhaProjeto {
   nome: string;
   unidade: string;
   fornecedor: string | null;
+  grupo: GrupoDeCompra;
   /** Total que o projeto precisa (quantidade × (1 + perda/100)). */
   precisa: number;
   /** O que já saiu do estoque para este projeto. */
@@ -106,6 +113,7 @@ export interface LinhaReposicao {
   nome: string;
   unidade: string;
   fornecedor: string | null;
+  grupo: GrupoDeCompra;
   saldo: number;
   estoqueMinimo: number;
   reposicao: number;
@@ -114,7 +122,7 @@ export interface LinhaReposicao {
 
 export interface ListaDeCompras {
   /** Compra junta: tudo de todos os projetos mais a reposição, por fornecedor. */
-  grupos: { fornecedor: string | null; linhas: LinhaCompra[] }[];
+  grupos: { fornecedor: string | null; /** MDF e fita de borda: compra sem fornecedor definido. */ categoria?: 'mdf' | 'fita_de_borda'; linhas: LinhaCompra[] }[];
   revisar: ItemRevisar[];
   /** A lista de cada projeto, na ordem de reserva do estoque. */
   projetos: ProjetoCompra[];
@@ -125,6 +133,39 @@ export interface ListaDeCompras {
 const arredondar = (n: number) => Math.round(n * 1e9) / 1e9;
 const texto = (s: string | null | undefined) => (s ?? '').trim();
 const ptBR = new Intl.Collator('pt-BR');
+
+export type GrupoDeCompra = CategoriaMaterial;
+
+const FORNECEDOR_FERRAGENS = 'HD Ferragens';
+const FORNECEDOR_PUXADORES = 'Italyline';
+const FORNECEDOR_LED = 'Mercado Livre';
+
+/**
+ * Quem vende cada material, pela regra da oficina (vale sobre o fornecedor do cadastro):
+ * LED e acessórios de LED → Mercado Livre; puxadores (nome "puxador" ou código IL) → Italyline;
+ * MDF e fita de borda → sem fornecedor; ferragens → HD Ferragens. O resto fica com o fornecedor cadastrado.
+ * A ordem importa: LED vence puxador, que vence ferragens. Ferramenta para puxador (fresa, gabarito) não é puxador.
+ */
+export function fornecedorDeCompra(m: { nome: string; tipo?: string | null; fornecedor?: string | null; categoria?: string | null; catalogo?: boolean | null }): { fornecedor: string | null; grupo: GrupoDeCompra } {
+  const escolhida = (CATEGORIAS_MATERIAL as readonly string[]).includes(m.categoria ?? '') ? (m.categoria as CategoriaMaterial) : null;
+  const grupo = escolhida ?? categoriaDoMaterial(m);
+  if (grupo === 'led') return { fornecedor: FORNECEDOR_LED, grupo };
+  if (grupo === 'puxadores') return { fornecedor: FORNECEDOR_PUXADORES, grupo };
+  if (grupo === 'ferragens') return { fornecedor: FORNECEDOR_FERRAGENS, grupo };
+  if (grupo === 'mdf' || grupo === 'fita_de_borda') return { fornecedor: null, grupo }; // sem fornecedor definido
+  return { fornecedor: texto(m.fornecedor) || null, grupo };
+}
+
+const SEM_FORNECEDOR_DEFINIDO: readonly GrupoDeCompra[] = ['mdf', 'fita_de_borda'];
+const ordemSemFornecedor = (g: GrupoDeCompra) => (g === 'mdf' ? 2 : g === 'fita_de_borda' ? 3 : 1);
+
+/** Ordem de exibição: fornecedores em ordem alfabética; sem fornecedor depois, e por último MDF e fita de borda. */
+const compararFornecedor = (a: { fornecedor: string | null; grupo: GrupoDeCompra }, b: { fornecedor: string | null; grupo: GrupoDeCompra }) => {
+  if (a.fornecedor !== null && b.fornecedor !== null) return ptBR.compare(a.fornecedor, b.fornecedor);
+  if (a.fornecedor !== null) return -1;
+  if (b.fornecedor !== null) return 1;
+  return ordemSemFornecedor(a.grupo) - ordemSemFornecedor(b.grupo);
+};
 
 export function calcularCompras(e: EntradaCompras): ListaDeCompras {
   const materiais = new Map(e.materiais.map((m) => [m.id, m]));
@@ -161,13 +202,14 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
   }
 
   const nomeDoProjeto = new Map(projetos.map((p) => [p.producaoId, p.nome]));
-  const porFornecedor = new Map<string | null, LinhaCompra[]>();
+  const porFornecedor = new Map<string, { fornecedor: string | null; grupo: GrupoDeCompra; linhas: LinhaCompra[] }>();
   const linhasDoProjeto = new Map<string, LinhaProjeto[]>(projetos.map((p) => [p.producaoId, []]));
   const reposicoes: LinhaReposicao[] = [];
 
   for (const m of e.materiais) {
     if (m.catalogo) continue;
     const saldo = Math.max(0, arredondar(e.saldos.get(m.id) ?? 0)); // saldo negativo herdado do v84 conta como zero
+    const { fornecedor, grupo } = fornecedorDeCompra(m);
     const porProjeto = necessidade.get(m.id) ?? new Map<string, number>();
     let restante = saldo;
     let comprar = 0;
@@ -182,7 +224,7 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
       restante = arredondar(restante - usado);
       const falta = arredondar(precisa - usado);
       linhasDoProjeto.get(p.producaoId)?.push({
-        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor: texto(m.fornecedor) || null,
+        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor, grupo,
         precisa: bruta, retirado: jaRetirado, saldo, doEstoque: usado, comprar: falta,
         custoEstimado: m.custoUnitario === null ? null : arredondar(falta * m.custoUnitario),
       });
@@ -194,33 +236,33 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
     const reposicao = Math.max(0, arredondar((m.estoqueMinimo ?? 0) - restante));
     if (reposicao > 0)
       reposicoes.push({
-        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor: texto(m.fornecedor) || null, saldo, estoqueMinimo: m.estoqueMinimo ?? 0, reposicao,
+        materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor, grupo, saldo, estoqueMinimo: m.estoqueMinimo ?? 0, reposicao,
         custoEstimado: m.custoUnitario === null ? null : arredondar(reposicao * m.custoUnitario),
       });
     const total = arredondar(comprar + reposicao);
     if (total <= 0) continue;
-    const fornecedor = texto(m.fornecedor) || null;
-    const linhas = porFornecedor.get(fornecedor) ?? [];
+    const chave = `${fornecedor ?? ''}|${fornecedor === null && SEM_FORNECEDOR_DEFINIDO.includes(grupo) ? grupo : ''}`;
+    const entradaDoGrupo = porFornecedor.get(chave) ?? { fornecedor, grupo, linhas: [] };
+    const linhas = entradaDoGrupo.linhas;
     linhas.push({
       materialId: m.id, nome: m.nome, unidade: m.unidade, necessario, saldo, comprar, reposicao, projetos: origem,
       custoEstimado: m.custoUnitario === null ? null : arredondar(total * m.custoUnitario),
     });
-    porFornecedor.set(fornecedor, linhas);
+    porFornecedor.set(chave, entradaDoGrupo);
   }
 
-  const grupos = [...porFornecedor.entries()]
-    .map(([fornecedor, linhas]) => ({ fornecedor, linhas: linhas.sort((a, b) => ptBR.compare(a.nome, b.nome)) }))
-    .sort((a, b) => (a.fornecedor === null ? 1 : b.fornecedor === null ? -1 : ptBR.compare(a.fornecedor, b.fornecedor)));
-  const porNomeDoFornecedor = (a: string | null, b: string | null) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : ptBR.compare(a, b));
+  const grupos = [...porFornecedor.values()]
+    .sort(compararFornecedor)
+    .map(({ fornecedor, grupo, linhas }) => ({ fornecedor, ...(fornecedor === null && (grupo === 'mdf' || grupo === 'fita_de_borda') ? { categoria: grupo } : {}), linhas: linhas.sort((a, b) => ptBR.compare(a.nome, b.nome)) }));
   const projetosDaLista: ProjetoCompra[] = projetos.map((p) => {
-    const linhas = (linhasDoProjeto.get(p.producaoId) ?? []).sort((a, b) => porNomeDoFornecedor(a.fornecedor, b.fornecedor) || ptBR.compare(a.nome, b.nome));
+    const linhas = (linhasDoProjeto.get(p.producaoId) ?? []).sort((a, b) => compararFornecedor(a, b) || ptBR.compare(a.nome, b.nome));
     const custos = linhas.filter((l) => l.custoEstimado !== null);
     return {
       producaoId: p.producaoId, orcamentoId: p.orcamentoId, nome: p.nome, etapa: p.etapa, linhas,
       custoEstimado: custos.length ? arredondar(custos.reduce((t, l) => t + (l.custoEstimado ?? 0), 0)) : null,
     };
   });
-  reposicoes.sort((a, b) => porNomeDoFornecedor(a.fornecedor, b.fornecedor) || ptBR.compare(a.nome, b.nome));
+  reposicoes.sort((a, b) => compararFornecedor(a, b) || ptBR.compare(a.nome, b.nome));
   return { grupos, revisar, projetos: projetosDaLista, reposicao: reposicoes };
 }
 
