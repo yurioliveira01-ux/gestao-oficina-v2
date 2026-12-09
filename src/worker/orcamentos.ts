@@ -3,6 +3,7 @@
 import { ErroApi } from './conversao';
 import { normalizeName } from '../regras/nucleo/precificacao';
 import { registrarGancho, type Contexto } from './registros';
+import { lancarRecebimentos } from './financeiro';
 import { acompanharCliente, criarProducaoDaAprovacao, fecharCliente, SITUACOES_APROVADAS } from './producao';
 
 /**
@@ -27,6 +28,7 @@ registrarGancho('orcamentos', {
     // Passou a aprovado (vindo de fora do conjunto): nasce o projeto. Editar outro campo de um orçamento já aprovado não faz nada.
     if (SITUACOES_APROVADAS.includes(registro.situacao as string) && !SITUACOES_APROVADAS.includes(anterior.situacao as string)) {
       ctx.esperar(criarProducaoDaAprovacao(ctx, registro).catch((e) => console.error('produção da aprovação', e)));
+      ctx.esperar(lancarRecebimentos(ctx, registro).catch((e) => console.error('recebimentos da aprovação', e)));
       ctx.esperar(fecharCliente(ctx, registro.cliente_id as string | null).catch((e) => console.error('cliente fechado na aprovação', e)));
     }
     if ((registro.cliente_id ?? null) === (anterior.cliente_id ?? null)) return;

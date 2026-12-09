@@ -16,8 +16,9 @@ import { useOrcamentos, tituloOrcamento } from '../orcamentos/dados';
 import { Linhas } from '../orcamentos/Editor';
 import { irPara, useConsulta } from '../estoque/dados';
 import { anosDe, useResumoDosProjetos } from './dados';
+import { CAMPOS_LANCAMENTO as CAMPOS, ExtrasDoLancamento } from './Lancamento';
+import { FinanceiroPorProjeto } from './PorProjeto';
 
-const CAMPOS = ['descricao', 'tipo', 'categoria', 'valor', 'vencimento', 'situacao', 'data_liquidacao', 'orcamento_id'];
 
 function Indicador({ rotulo, valor, nota }: { rotulo: string; valor: string; nota?: string }) {
   return (
@@ -43,6 +44,10 @@ function FluxoDeCaixa() {
   const hoje = hojeEmSaoPaulo();
   const tituloPorId = useMemo(() => new Map(orcamentos.map((x) => [x.orcamento.id, tituloOrcamento(x.orcamento)])), [orcamentos]);
   const titulo = (id: unknown) => tituloPorId.get(String(id)) ?? '';
+  const impostoDe = (id: unknown) => {
+    const v = orcamentos.find((x) => x.orcamento.id === id)?.orcamento.imposto;
+    return typeof v === 'number' ? v : undefined;
+  };
   const resumo = resumoDoCaixa(lancamentos.lista);
   const lista = lancamentos.lista
     .filter(
@@ -95,6 +100,7 @@ function FluxoDeCaixa() {
           titulo="Lançamento"
           aoFechar={() => irPara('financeiro')}
           aoExcluir={() => irPara('financeiro')}
+          extra={(valor, mudar) => <ExtrasDoLancamento valor={valor} mudar={mudar} impostoDoOrcamento={impostoDe(aberto.orcamento_id)} />}
         />
       )}
       <div className="cartao filtros">
@@ -134,9 +140,12 @@ function FluxoDeCaixa() {
           iniciais={{ tipo: 'Receita', situacao: 'Pendente', vencimento: hoje }}
           rotuloBotao="Lançar"
           aoCriar={() => setNovo(false)}
-          extra={() =>
-            categorias.length ? <p className="fino">Categorias já usadas: {categorias.join(', ')}.</p> : null
-          }
+          extra={(valores, mudar) => (
+            <>
+              {categorias.length ? <p className="fino">Categorias já usadas: {categorias.join(', ')}.</p> : null}
+              <ExtrasDoLancamento valor={(c) => valores[c]} mudar={mudar} impostoDoOrcamento={impostoDe(valores.orcamento_id)} />
+            </>
+          )}
         />
       )}
       {erro && <p className="erro">{erro}</p>}
@@ -439,6 +448,7 @@ export function Financeiro() {
   const consulta = useConsulta();
   const abas = [
     ['caixa', 'Fluxo de caixa'],
+    ['porprojeto', 'Por projeto'],
     ['grafico', 'Gráfico do ano'],
     ['projetos', 'Lucro por projeto'],
     ['simulador', 'Cartão e boleto'],
@@ -455,6 +465,7 @@ export function Financeiro() {
         ))}
       </div>
       {aba === 'caixa' && <FluxoDeCaixa />}
+      {aba === 'porprojeto' && <FinanceiroPorProjeto />}
       {aba === 'grafico' && <GraficoAnual />}
       {aba === 'projetos' && <LucroPorProjeto />}
       {aba === 'simulador' && <Simulador />}

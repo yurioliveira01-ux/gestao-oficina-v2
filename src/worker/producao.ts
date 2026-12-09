@@ -5,6 +5,7 @@ import { alterar, criar, registrarGancho, type Contexto } from './registros';
 import type { Registro } from '../shared/tabelas';
 import { prepararSugestoes } from './compras-ia';
 import { ErroApi } from './conversao';
+import { aoAlterarProducao } from './financeiro';
 
 registrarGancho('producao', {
   async antes(ctx, acao, atual, dados) {
@@ -23,6 +24,8 @@ registrarGancho('producao', {
       if (o?.cliente_id) dados.cliente_id = o.cliente_id;
     }
   },
+  // Custo real de materiais lançado na produção → despesas do projeto no financeiro.
+  depois: (ctx, _acao, registro, anterior) => aoAlterarProducao(ctx, registro, anterior),
 });
 
 /** Leva o novo cliente do orçamento aos projetos ligados que estavam com o cliente antigo (ou sem cliente). */
