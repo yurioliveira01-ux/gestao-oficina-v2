@@ -251,7 +251,8 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
       necessario = arredondar(necessario + precisa);
       origem.push({ producaoId: p.producaoId, nome: nomeDoProjeto.get(p.producaoId) ?? '', quantidade: precisa });
     }
-    const reposicao = Math.max(0, arredondar((m.estoqueMinimo ?? 0) - restante));
+    // MDF e fita de borda são comprados por demanda do projeto: não têm reposição de estoque mínimo.
+    const reposicao = SEM_FORNECEDOR_DEFINIDO.includes(grupo) ? 0 : Math.max(0, arredondar((m.estoqueMinimo ?? 0) - restante));
     if (reposicao > 0)
       reposicoes.push({
         materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor, grupo, saldo, estoqueMinimo: m.estoqueMinimo ?? 0, reposicao,
