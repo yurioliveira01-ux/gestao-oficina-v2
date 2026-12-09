@@ -235,3 +235,30 @@ export async function importarMarcenPro(ctx: Contexto, corpo: Record<string, unk
   }
   return { materiais: materiais.length, movimentacoes: movimentacoes.length, ignoradas };
 }
+
+/** Máximo de materiais por consulta (o D1 aceita 100 parâmetros por comando). */
+export const MAXIMO_DE_MATERIAIS_NO_USO = 90;
+
+/**
+ * Onde cada material aparece, antes de excluir: movimentações, itens de orçamento e ajustes das listas de compra
+ * (só contagens, sem valores nem nomes). O que está na lixeira não conta.
+ */
+export async function usoDosMateriais(ctx: Contexto, corpo: { ids?: unknown }) {
+  const ids = corpo.ids;
+  if (!Array.isArray(ids) || !ids.length || !ids.every((x) => typeof x === 'string')) throw new ErroApi(400, 'pedido_invalido', 'Informe a lista de materiais.');
+  if (ids.length > MAXIMO_DE_MATERIAIS_NO_USO) throw new ErroApi(413, 'materiais_demais', `Consulte no máximo ${MAXIMO_DE_MATERIAIS_NO_USO} materiais por vez.`);
+  const marcas = ids.map(() => '?').join(', ');
+  const contar = async (sql: string) => {
+    const { results } = await ctx.env.DB.prepare(sql).bind(...ids).all<{ id: string; n: number }>();
+    return new Map(results.map((r) => [r.id, r.n]));
+  };
+  const [movimentos, itens, ajustes, ajustesNovos] = await Promise.all([
+    contar(`SELECT material_id AS id, COUNT(*) AS n FROM movimentacoes WHERE excluido_em IS NULL AND material_id IN (${marcas}) GROUP BY material_id`),
+    contar(`SELECT material_id AS id, COUNT(*) AS n FROM orcamento_itens WHERE excluido_em IS NULL AND material_id IN (${marcas}) GROUP BY material_id`),
+    contar(`SELECT material_id AS id, COUNT(*) AS n FROM compras_ajustes WHERE excluido_em IS NULL AND material_id IN (${marcas}) GROUP BY material_id`),
+    contar(`SELECT material_novo_id AS id, COUNT(*) AS n FROM compras_ajustes WHERE excluido_em IS NULL AND material_novo_id IN (${marcas}) GROUP BY material_novo_id`),
+  ]);
+  return {
+    uso: Object.fromEntries((ids as string[]).map((id) => [id, { movimentos: movimentos.get(id) ?? 0, itensDeOrcamento: itens.get(id) ?? 0, ajustes: (ajustes.get(id) ?? 0) + (ajustesNovos.get(id) ?? 0) }])),
+  };
+}
