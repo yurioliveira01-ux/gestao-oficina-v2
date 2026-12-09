@@ -11,6 +11,7 @@ import { approvedQuoteSale } from '../../../regras/nucleo/custos';
 import { validDeliveryDays } from '../../../regras/nucleo/prazos';
 import { condicoesDePagamento } from '../../../regras/orcamento';
 import { camposDoContrato, dataPorExtenso, enderecoCompleto } from '../../../regras/contrato';
+import { descritivoDoProjeto } from '../../../regras/descritivo';
 import type { Orcamento } from './dados';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -42,6 +43,7 @@ const virgula = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits
 
 export function CartaoContrato({ o }: { o: Orcamento }) {
   const clientes = useTabela('clientes');
+  const materiais = useTabela('materiais');
   const r = o.orcamento;
   const q = o.calc.resultado;
   const [form, setForm] = useState<Formulario | null>(null);
@@ -54,8 +56,21 @@ export function CartaoContrato({ o }: { o: Orcamento }) {
     const c = (cliente ?? {}) as Record<string, unknown>;
     const venda = approvedQuoteSale(o.calc.projeto, q.error ? undefined : q.sale);
     const total = typeof venda === 'number' && Number.isFinite(venda) && venda > 0 ? venda : q.error ? NaN : Number(q.sale);
-    const aprovados = o.ambientes.filter((a) => a.aprovado);
-    const nomes = (aprovados.length ? aprovados : o.ambientes).map((a) => txt(a.nome)).filter(Boolean);
+    const cadastro = new Map(materiais.lista.map((m) => [m.id, m]));
+    const descritivo = descritivoDoProjeto(
+      o.ambientes.map((a) => ({ id: a.id, nome: txt(a.nome) || 'Ambiente' })),
+      o.itens.map((i) => {
+        const m = cadastro.get(String(i.material_id ?? ''));
+        return {
+          tipo: txt(i.tipo),
+          nome: txt(i.nome),
+          categoria: txt(m?.categoria) || txt(i.categoria) || null,
+          materialTipo: txt(m?.tipo) || null,
+          ambienteId: txt(i.ambiente_id) || null,
+        };
+      }),
+      txt(r.nome_projeto) || 'Projeto',
+    );
     const dias = Number(r.prazo_dias_uteis);
     const endereco = enderecoCompleto(c);
     return {
@@ -72,7 +87,7 @@ export function CartaoContrato({ o }: { o: Orcamento }) {
       formaPagamento: q.error ? '' : condicoesDePagamento(o.calc.projeto, q),
       prazoEntrega: validDeliveryDays(dias) ? `${dias} ${dias === 1 ? 'dia útil' : 'dias úteis'}` : txt(r.prazo_texto),
       enderecoInstalacao: endereco,
-      itens: (nomes.length ? nomes : [txt(r.nome_projeto)]).filter(Boolean).join('\n'),
+      itens: descritivo.join('\n'),
       emailEm: '',
       emailAte: '',
       local: LOCAL_PADRAO,
@@ -168,7 +183,7 @@ export function CartaoContrato({ o }: { o: Orcamento }) {
             {campo('Prazo de entrega', 'prazoEntrega', { ajuda: 'Entra na cláusula 3.1: “será de … contados a partir da liberação da obra”.' })}
             {campo('Forma de pagamento', 'formaPagamento', { largo: true, linhas: 2 })}
             {campo('Endereço da instalação', 'enderecoInstalacao', { largo: true })}
-            {campo('Itens do projeto (um por linha)', 'itens', { largo: true, linhas: 5, ajuda: 'Começa com os ambientes aprovados. Detalhe cada item (cor, medidas, nichos…) como no contrato.' })}
+            {campo('Itens do projeto (um por linha)', 'itens', { largo: true, linhas: 5, ajuda: 'Um parágrafo por ambiente, montado do orçamento: cor, puxador, dobradiça, corrediça e acessórios. Pode ajustar à mão.' })}
             {campo('E-mail com o projeto enviado em (opcional)', 'emailEm', { tipo: 'date' })}
             {campo('Atualizações feitas até (opcional)', 'emailAte', { tipo: 'date' })}
           </div>
