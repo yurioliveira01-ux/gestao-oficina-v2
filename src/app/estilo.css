@@ -248,6 +248,7 @@ input:disabled, select:disabled { background: var(--superficie-2); color: var(--
 .cartao-projeto, .revisar-do-projeto { margin-bottom: 14px; }
 .barra-etapa { display: block; height: 6px; border-radius: 3px; background: var(--borda); margin-top: 6px; min-width: 90px; overflow: hidden; }
 .barra-etapa > span { display: block; height: 100%; background: var(--acento-forte); }
+.data-do-ambiente { margin: 4px 0 8px 28px; max-width: 240px; }
 .grade-projetos { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; align-items: start; }
 .grade-projetos .cartao-projeto { margin-bottom: 0; }
 .grade-projetos .cartao-projeto.aberto { grid-column: 1 / -1; }
