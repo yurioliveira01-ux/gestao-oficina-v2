@@ -46,7 +46,23 @@ export interface MaterialEntrada {
   categoria?: string | null;
 }
 
+/** Ajuste manual da lista de compras de UM projeto (feito por uma pessoa; não mexe no orçamento nem no preço). */
+export type AcaoDeAjuste = 'quantidade' | 'trocar' | 'adicionar' | 'remover';
+export interface AjusteEntrada {
+  id: string;
+  producaoId: string;
+  /** O material da linha ajustada (em "adicionar", o material que entra na lista). */
+  materialId: string;
+  acao: AcaoDeAjuste;
+  /** Em "trocar": o material que passa a ser comprado no lugar de `materialId`. */
+  materialNovoId: string | null;
+  /** Em "quantidade" e "adicionar": a quantidade a comprar escolhida (0 = não comprar). */
+  quantidade: number | null;
+}
+
 export interface EntradaCompras {
+  /** Ajustes manuais por projeto (opcional). */
+  ajustes?: AjusteEntrada[];
   projetos: ProjetoEntrada[];
   itens: ItemEntrada[];
   materiais: MaterialEntrada[];
@@ -94,8 +110,14 @@ export interface LinhaProjeto {
   saldo: number;
   /** Quanto deste saldo fica reservado para este projeto (na ordem de reserva). */
   doEstoque: number;
-  /** O que falta comprar para este projeto. */
+  /** O que falta comprar para este projeto (já com o ajuste manual, se houver). */
   comprar: number;
+  /** O que o cálculo automático mandaria comprar (para comparar com o ajuste). */
+  comprarAutomatico: number;
+  /** Ajuste manual desta linha (quantidade, remover, adicionar ou trocar); nulo quando é automática. */
+  ajuste: { id: string; acao: AcaoDeAjuste; deMaterial?: { id: string; nome: string } } | null;
+  /** Quando o material entrou no lugar de outro (ajuste "trocar"). */
+  trocadoDe: { id: string; nome: string; ajusteId: string } | null;
   custoEstimado: number | null;
 }
 
@@ -192,6 +214,22 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
   const projetoDoOrcamento = new Map<string, ProjetoEntrada>();
   for (const p of projetos) if (!projetoDoOrcamento.has(p.orcamentoId)) projetoDoOrcamento.set(p.orcamentoId, p);
 
+  // Ajustes manuais: só valem para projeto que está na lista e material comum (não do catálogo) que existe.
+  const projetoNaLista = new Set(projetos.map((p) => p.producaoId));
+  const comum = (id: string | null | undefined) => (id ? materiais.get(id) : undefined);
+  const ajustesValidos = (e.ajustes ?? []).filter((a) => projetoNaLista.has(a.producaoId) && comum(a.materialId) && !comum(a.materialId)!.catalogo);
+  const trocas = new Map<string, { id: string; novo: string; de: string }>();
+  const deLinha = new Map<string, AjusteEntrada>(); // quantidade / remover / adicionar, por projeto|material
+  for (const a of ajustesValidos) {
+    const chave = `${a.producaoId}|${a.materialId}`;
+    if (a.acao === 'trocar') {
+      const novo = comum(a.materialNovoId);
+      if (novo && !novo.catalogo && novo.id !== a.materialId) trocas.set(chave, { id: a.id, novo: novo.id, de: a.materialId });
+    } else deLinha.set(chave, a);
+  }
+  /** `${projeto}|${material novo}` → de qual material saiu e qual ajuste fez a troca. */
+  const trocadoDe = new Map<string, { id: string; de: string }>();
+
   const revisar: ItemRevisar[] = [];
   /** material → projeto → quantidade necessária (com perda), antes de abater o que já saiu. */
   const necessidade = new Map<string, Map<string, number>>();
@@ -213,9 +251,13 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
     else if (texto(item.unidade).toLowerCase() !== texto(material.unidade).toLowerCase()) paraRevisar('unidade_diferente');
     else {
       const perda = Number.isFinite(item.perda) ? Math.min(100, Math.max(0, item.perda)) : 0;
-      const porProjeto = necessidade.get(material.id) ?? new Map<string, number>();
+      // Ajuste "trocar": a necessidade deste projeto vai para o outro material.
+      const troca = trocas.get(`${projeto.producaoId}|${material.id}`);
+      const destino = troca ? materiais.get(troca.novo)! : material;
+      if (troca) trocadoDe.set(`${projeto.producaoId}|${destino.id}`, { id: troca.id, de: material.id });
+      const porProjeto = necessidade.get(destino.id) ?? new Map<string, number>();
       porProjeto.set(projeto.producaoId, arredondar((porProjeto.get(projeto.producaoId) ?? 0) + item.quantidade * (1 + perda / 100)));
-      necessidade.set(material.id, porProjeto);
+      necessidade.set(destino.id, porProjeto);
     }
   }
 
@@ -234,20 +276,49 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
     let necessario = 0;
     const origem: LinhaCompra['projetos'] = [];
     for (const p of projetos) {
+      const chaveLinha = `${p.producaoId}|${m.id}`;
+      const manual = deLinha.get(chaveLinha);
       const bruta = porProjeto.get(p.producaoId);
-      if (bruta === undefined) continue;
+      if (bruta === undefined) {
+        // Material que não está no orçamento deste projeto, mas foi adicionado à mão: entra na lista com a quantidade escolhida.
+        if (manual?.acao === 'adicionar' && manual.quantidade !== null && manual.quantidade >= 0) {
+          const qtd = arredondar(manual.quantidade);
+          linhasDoProjeto.get(p.producaoId)?.push({
+            materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor, grupo,
+            precisa: qtd, retirado: 0, saldo, doEstoque: 0, comprar: qtd, comprarAutomatico: 0,
+            ajuste: { id: manual.id, acao: 'adicionar' }, trocadoDe: null,
+            custoEstimado: m.custoUnitario === null ? null : arredondar(qtd * m.custoUnitario),
+          });
+          if (qtd > 0) {
+            comprar = arredondar(comprar + qtd);
+            necessario = arredondar(necessario + qtd);
+            origem.push({ producaoId: p.producaoId, nome: nomeDoProjeto.get(p.producaoId) ?? '', quantidade: qtd });
+          }
+        }
+        continue;
+      }
       const jaRetirado = Math.min(bruta, Math.max(0, e.retirado.get(`${p.producaoId}|${m.id}`) ?? 0));
       const precisa = Math.max(0, arredondar(bruta - jaRetirado));
       const usado = Math.min(precisa, restante);
       restante = arredondar(restante - usado);
       const falta = arredondar(precisa - usado);
+      // Ajuste manual da quantidade a comprar (o estoque reservado para o projeto continua o do cálculo automático).
+      const deTroca = trocadoDe.get(chaveLinha);
+      const trocadoDeMaterial = deTroca ? { id: deTroca.de, nome: materiais.get(deTroca.de)?.nome ?? '', ajusteId: deTroca.id } : null;
+      let compraFinal = falta;
+      let ajuste: LinhaProjeto['ajuste'] = deTroca && trocadoDeMaterial ? { id: deTroca.id, acao: 'trocar', deMaterial: { id: trocadoDeMaterial.id, nome: trocadoDeMaterial.nome } } : null;
+      if (manual && (manual.acao === 'remover' || (manual.quantidade !== null && manual.quantidade >= 0))) {
+        compraFinal = manual.acao === 'remover' ? 0 : arredondar(manual.quantidade ?? 0);
+        ajuste = { id: manual.id, acao: manual.acao === 'adicionar' ? 'quantidade' : manual.acao };
+      }
       linhasDoProjeto.get(p.producaoId)?.push({
         materialId: m.id, nome: m.nome, unidade: m.unidade, fornecedor, grupo,
-        precisa: bruta, retirado: jaRetirado, saldo, doEstoque: usado, comprar: falta,
-        custoEstimado: m.custoUnitario === null ? null : arredondar(falta * m.custoUnitario),
+        precisa: bruta, retirado: jaRetirado, saldo, doEstoque: usado, comprar: compraFinal, comprarAutomatico: falta,
+        ajuste, trocadoDe: trocadoDeMaterial,
+        custoEstimado: m.custoUnitario === null ? null : arredondar(compraFinal * m.custoUnitario),
       });
-      if (precisa <= 0) continue;
-      comprar = arredondar(comprar + falta);
+      if (precisa <= 0 && compraFinal <= 0) continue;
+      comprar = arredondar(comprar + compraFinal);
       necessario = arredondar(necessario + precisa);
       origem.push({ producaoId: p.producaoId, nome: nomeDoProjeto.get(p.producaoId) ?? '', quantidade: precisa });
     }
@@ -278,7 +349,7 @@ export function calcularCompras(e: EntradaCompras): ListaDeCompras {
     const custos = linhas.filter((l) => l.custoEstimado !== null);
     // A assinatura só leva em conta o que a conferência confere (quantidades e itens sem material): nem custo, nem nome do projeto.
     const pendentes = revisar.filter((r) => r.producaoId === p.producaoId).map((r) => `${r.itemId}:${r.motivo}`).sort();
-    const assinatura = resumo([...linhas.map((l) => `${l.materialId}:${l.precisa}:${l.retirado}:${l.doEstoque}:${l.comprar}`).sort(), '|', ...pendentes].join(';'));
+    const assinatura = resumo([...linhas.map((l) => `${l.materialId}:${l.precisa}:${l.retirado}:${l.doEstoque}:${l.comprar}:${l.ajuste?.acao ?? ''}`).sort(), '|', ...pendentes].join(';'));
     return {
       producaoId: p.producaoId, orcamentoId: p.orcamentoId, nome: p.nome, etapa: p.etapa, linhas,
       custoEstimado: custos.length ? arredondar(custos.reduce((t, l) => t + (l.custoEstimado ?? 0), 0)) : null,

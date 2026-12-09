@@ -4,11 +4,11 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { RespostaCompras } from '../../../shared/api';
-import type { ItemRevisar, LinhaReposicao, ProjetoCompra } from '../../../regras/compras';
+import type { ItemRevisar, LinhaProjeto, LinhaReposicao, ProjetoCompra } from '../../../regras/compras';
 import { api } from '../../api';
 import { useTabela } from '../../dados';
 import { useUsuario } from '../../sessao';
-import { mensagemDeErro } from '../../componentes/Formulario';
+import { CampoNumero, mensagemDeErro } from '../../componentes/Formulario';
 import { reais } from '../../formato';
 import { qtd } from '../estoque/dados';
 import { NOME_CATEGORIA_MATERIAL } from '../../../regras/categorias';
@@ -274,6 +274,165 @@ function BotaoRevisar({ projeto, pendentes, aoConferir }: { projeto: ProjetoComp
   );
 }
 
+
+const semAcentos = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Escolhe um material do estoque (não do catálogo): digite parte do nome e escolha na lista. */
+function SeletorDeMaterial({ valor, aoMudar, ignorar = [], rotulo }: { valor: string; aoMudar: (id: string) => void; ignorar?: string[]; rotulo: string }) {
+  const materiais = useTabela('materiais');
+  const [busca, setBusca] = useState('');
+  const opcoes = useMemo(() => {
+    const palavras = semAcentos(busca).split(/\s+/).filter(Boolean);
+    return materiais.lista
+      .filter((m) => m.catalogo !== true && !ignorar.includes(m.id) && palavras.every((p) => semAcentos(m.nome).includes(p)))
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'))
+      .slice(0, 40);
+  }, [materiais.lista, busca, ignorar]);
+  return (
+    <div className="seletor-de-material">
+      <input type="search" aria-label={`Buscar ${rotulo}`} placeholder="Digite parte do nome do material…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+      <select aria-label={rotulo} value={valor} onChange={(e) => aoMudar(e.target.value)}>
+        <option value="">{busca.trim() ? (opcoes.length ? 'Escolha o material…' : 'Nenhum material encontrado') : 'Escolha o material…'}</option>
+        {opcoes.map((m) => (
+          <option key={m.id} value={m.id}>
+            {String(m.nome)} ({String(m.unidade)})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** Ajusta à mão uma linha da lista do projeto: quantidade, tirar da compra, trocar o material ou voltar ao automático. */
+function EditorDaLinha({ projeto, linha, aoMudar, aoFechar }: { projeto: ProjetoCompra; linha: LinhaProjeto; aoMudar: () => Promise<void>; aoFechar: () => void }) {
+  const [quantidade, setQuantidade] = useState<number | null>(linha.comprar);
+  const [novoMaterial, setNovoMaterial] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  async function enviar(caminho: string, corpo: Record<string, unknown>) {
+    setOcupado(true);
+    setErro(null);
+    try {
+      await api('POST', caminho, corpo);
+      await aoMudar();
+      aoFechar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
+  const ajustar = (corpo: Record<string, unknown>) => enviar('/api/compras/ajustar', { producaoId: projeto.producaoId, materialId: linha.materialId, ...corpo });
+  const ajusteDaQuantidade = linha.ajuste && linha.ajuste.acao !== 'trocar' && linha.ajuste.acao !== 'adicionar' ? linha.ajuste : null;
+  return (
+    <div className="editor-da-linha">
+      <p className="fino" style={{ margin: 0 }}>
+        Ajuste só desta lista de compras. O orçamento e os preços não mudam.
+      </p>
+      <div className="campo-linha">
+        <label className="campo">
+          <span className="campo-rotulo">Quantidade a comprar ({linha.unidade})</span>
+          <CampoNumero valor={quantidade} aoMudar={setQuantidade} rotulo="Quantidade a comprar" />
+        </label>
+        <button className="primario" disabled={ocupado || quantidade === null || quantidade < 0} onClick={() => ajustar({ acao: 'quantidade', quantidade })}>
+          Salvar quantidade
+        </button>
+        {linha.ajuste?.acao === 'adicionar' ? (
+          <button className="secundario" disabled={ocupado} onClick={() => enviar('/api/compras/ajustar/desfazer', { ajusteId: linha.ajuste!.id })}>
+            Remover da lista
+          </button>
+        ) : (
+          linha.ajuste?.acao !== 'remover' && (
+            <button className="secundario" disabled={ocupado} onClick={() => ajustar({ acao: 'remover' })}>
+              Tirar da compra
+            </button>
+          )
+        )}
+        {ajusteDaQuantidade && (
+          <button className="secundario" disabled={ocupado} onClick={() => enviar('/api/compras/ajustar/desfazer', { ajusteId: ajusteDaQuantidade.id })}>
+            Voltar ao automático ({qtd(linha.comprarAutomatico)})
+          </button>
+        )}
+      </div>
+      <div className="campo-linha">
+        <div className="campo" style={{ flex: 1, minWidth: 260 }}>
+          <span className="campo-rotulo">Trocar por outro material (a necessidade do projeto passa para ele)</span>
+          <SeletorDeMaterial rotulo="Material no lugar" valor={novoMaterial} aoMudar={setNovoMaterial} ignorar={[linha.materialId]} />
+        </div>
+        <button className="secundario" disabled={ocupado || !novoMaterial} onClick={() => ajustar({ acao: 'trocar', materialNovoId: novoMaterial })}>
+          Trocar material
+        </button>
+        {linha.trocadoDe && (
+          <button className="secundario" disabled={ocupado} onClick={() => enviar('/api/compras/ajustar/desfazer', { ajusteId: linha.trocadoDe!.ajusteId })}>
+            Desfazer a troca ({linha.trocadoDe.nome})
+          </button>
+        )}
+      </div>
+      {erro && <p className="erro" role="alert" style={{ margin: 0 }}>{erro}</p>}
+      <div className="acoes" style={{ justifyContent: 'flex-start' }}>
+        <button className="secundario" onClick={aoFechar}>Fechar</button>
+      </div>
+    </div>
+  );
+}
+
+/** Adiciona à lista do projeto um material que não veio do orçamento, com a quantidade a comprar. */
+function AdicionarMaterial({ projeto, aoMudar }: { projeto: ProjetoCompra; aoMudar: () => Promise<void> }) {
+  const [aberto, setAberto] = useState(false);
+  const [material, setMaterial] = useState('');
+  const [quantidade, setQuantidade] = useState<number | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const jaNaLista = useMemo(() => projeto.linhas.map((l) => l.materialId), [projeto.linhas]);
+  async function adicionar() {
+    setOcupado(true);
+    setErro(null);
+    try {
+      await api('POST', '/api/compras/ajustar', { producaoId: projeto.producaoId, materialId: material, acao: 'adicionar', quantidade });
+      await aoMudar();
+      setAberto(false);
+      setMaterial('');
+      setQuantidade(null);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setOcupado(false);
+    }
+  }
+  if (!aberto)
+    return (
+      <div className="acoes" style={{ padding: '12px 16px', justifyContent: 'flex-start' }}>
+        <button className="secundario" onClick={() => setAberto(true)}>
+          Adicionar material
+        </button>
+      </div>
+    );
+  return (
+    <div className="editor-da-linha">
+      <p className="fino" style={{ margin: 0 }}>
+        Adicione um material que não veio do orçamento. Só entra nesta lista de compras; o orçamento e os preços não mudam.
+      </p>
+      <div className="campo-linha">
+        <div className="campo" style={{ flex: 1, minWidth: 260 }}>
+          <span className="campo-rotulo">Material</span>
+          <SeletorDeMaterial rotulo="Material a adicionar" valor={material} aoMudar={setMaterial} ignorar={jaNaLista} />
+        </div>
+        <label className="campo">
+          <span className="campo-rotulo">Quantidade a comprar</span>
+          <CampoNumero valor={quantidade} aoMudar={setQuantidade} rotulo="Quantidade a adicionar" />
+        </label>
+        <button className="primario" disabled={ocupado || !material || quantidade === null || quantidade < 0} onClick={adicionar}>
+          Adicionar
+        </button>
+        <button className="secundario" onClick={() => setAberto(false)}>
+          Cancelar
+        </button>
+      </div>
+      {erro && <p className="erro" role="alert" style={{ margin: 0 }}>{erro}</p>}
+    </div>
+  );
+}
+
 /** Uma linha de fornecedor dentro da lista do projeto. */
 function CartaoDoProjeto({
   projeto, revisar, veCustos, iaDisponivel, aoCopiar, aoLigar, abertoInicial,
@@ -288,6 +447,7 @@ function CartaoDoProjeto({
 }) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [aberto, setAberto] = useState(abertoInicial);
+  const [editando, setEditando] = useState<string | null>(null);
   const aComprar = projeto.linhas.filter((l) => l.comprar > 0).length;
   const fornecedoresAComprar = [...new Set(projeto.linhas.filter((l) => l.comprar > 0 && temFornecedorParaMensagem(l.fornecedor, l.grupo)).map((l) => l.fornecedor))];
   let grupoAnterior: string | undefined;
@@ -351,6 +511,7 @@ function CartaoDoProjeto({
                 <th>Em estoque</th>
                 <th>A comprar</th>
                 {veCustos && <th className="col-custo">Custo estimado</th>}
+                <th className="acoes-linha" />
               </tr>
             </thead>
             <tbody>
@@ -362,14 +523,16 @@ function CartaoDoProjeto({
                   <Fragment key={l.materialId}>
                     {cabecalho && (
                       <tr className="calculado">
-                        <td colSpan={veCustos ? 5 : 4}>
+                        <td colSpan={veCustos ? 6 : 5}>
                           <strong>{nomeDoGrupo(l.fornecedor, l.grupo)}</strong>
                         </td>
                       </tr>
                     )}
-                    <tr>
+                    <tr className={l.ajuste?.acao === 'remover' ? 'linha-fora-da-compra' : undefined}>
                       <td>
                         <strong>{l.nome}</strong>
+                        {l.trocadoDe && <span className="fino bloco">no lugar de {l.trocadoDe.nome}</span>}
+                        {l.ajuste?.acao === 'adicionar' && <span className="fino bloco">adicionado à mão</span>}
                       </td>
                       <td className="valor">
                         {qtd(l.precisa, l.unidade)}
@@ -380,10 +543,33 @@ function CartaoDoProjeto({
                         <span className="fino bloco">{qtd(l.doEstoque)} para este projeto</span>
                       </td>
                       <td className="valor">
-                        {l.comprar > 0 ? <strong>{qtd(l.comprar, l.unidade)}</strong> : <span className="selo">coberto pelo estoque</span>}
+                        {l.ajuste?.acao === 'remover' ? (
+                          <span className="selo alerta">fora da compra</span>
+                        ) : l.comprar > 0 ? (
+                          <strong>{qtd(l.comprar, l.unidade)}</strong>
+                        ) : (
+                          <span className="selo">{l.ajuste ? 'nada a comprar' : 'coberto pelo estoque'}</span>
+                        )}
+                        {l.ajuste && l.ajuste.acao !== 'trocar' && l.comprar !== l.comprarAutomatico && (
+                          <span className="fino bloco">
+                            <span className="selo alerta">ajustado à mão</span> automático: {qtd(l.comprarAutomatico, l.unidade)}
+                          </span>
+                        )}
                       </td>
                       {veCustos && <td className="valor col-custo">{l.comprar > 0 ? reais(l.custoEstimado) : '—'}</td>}
+                      <td className="acoes-linha">
+                        <button className="secundario" aria-expanded={editando === l.materialId} onClick={() => setEditando(editando === l.materialId ? null : l.materialId)}>
+                          {editando === l.materialId ? 'Fechar' : 'Ajustar'}
+                        </button>
+                      </td>
                     </tr>
+                    {editando === l.materialId && (
+                      <tr>
+                        <td colSpan={veCustos ? 6 : 5} style={{ padding: 0 }}>
+                          <EditorDaLinha projeto={projeto} linha={l} aoMudar={aoLigar} aoFechar={() => setEditando(null)} />
+                        </td>
+                      </tr>
+                    )}
                   </Fragment>
                 );
               })}
@@ -391,6 +577,7 @@ function CartaoDoProjeto({
           </table>
         </div>
       )}
+      <AdicionarMaterial projeto={projeto} aoMudar={aoLigar} />
       {revisar.length > 0 && <Revisar embutido producaoId={projeto.producaoId} itens={revisar} iaDisponivel={iaDisponivel} aoLigar={aoLigar} />}
         </div>
       )}
