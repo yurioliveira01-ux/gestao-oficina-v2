@@ -83,7 +83,7 @@ function PainelAlmoxarifado() {
     <>
       <div className="numeros">
         <Numero valor={estoque.carregado ? estoque.doEstoque.filter((m) => estoque.baixo(m)).length : '…'} rotulo="itens com estoque baixo" href="#/estoque" alerta />
-        <Numero valor={estoque.carregado ? deHoje.filter((m) => m.sentido === 'entrada').length : '…'} rotulo="entradas hoje" href="#/entrada-saida" />
+        <Numero valor={estoque.carregado ? deHoje.filter((m) => m.sentido === 'entrada' && !m.retorno).length : '…'} rotulo="entradas hoje" href="#/entrada-saida" />
         <Numero valor={estoque.carregado ? deHoje.filter((m) => m.sentido === 'saida').length : '…'} rotulo="saídas hoje" href="#/entrada-saida" />
         <Numero valor={producao.carregada ? emProducao.length : '…'} rotulo="projetos em produção" href="#/producao" />
       </div>
@@ -472,7 +472,7 @@ function PainelGestao({ admin }: { admin: boolean }) {
   const emProducao = resumos.filter((r) => r.projeto.p.etapa !== 'Concluído');
   const atrasados = emProducao.filter((r) => r.projeto.atrasado);
   const caixa = resumoDoCaixa(lancamentos.lista);
-  const aguardandoCusto = estoque.movimentacoes.lista.filter((m) => m.sentido === 'entrada' && m.custo_unitario == null).length;
+  const aguardandoCusto = estoque.movimentacoes.lista.filter((m) => m.sentido === 'entrada' && !m.retorno && m.custo_unitario == null).length;
   const proximas = emProducao
     .filter((r) => r.projeto.prazo)
     .sort((a, b) => String(a.projeto.prazo).localeCompare(String(b.projeto.prazo)))

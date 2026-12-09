@@ -50,8 +50,8 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
 
   const retirado = await db
     .prepare(
-      `SELECT producao_id, material_id, SUM(quantidade) AS total FROM movimentacoes
-        WHERE excluido_em IS NULL AND sentido = 'saida' AND destino = 'projeto' AND producao_id IS NOT NULL GROUP BY producao_id, material_id`,
+      `SELECT producao_id, material_id, SUM(CASE WHEN sentido = 'saida' THEN quantidade ELSE -quantidade END) AS total FROM movimentacoes
+        WHERE excluido_em IS NULL AND producao_id IS NOT NULL AND ((sentido = 'saida' AND destino = 'projeto') OR (sentido = 'entrada' AND retorno = 1)) GROUP BY producao_id, material_id`,
     )
     .all<{ producao_id: string; material_id: string; total: number }>();
 
@@ -77,7 +77,7 @@ export async function carregarEntrada(ctx: Contexto): Promise<EntradaCompras> {
       id: m.id, nome: m.nome, tipo: m.tipo, categoria: m.categoria, unidade: m.unidade, fornecedor: m.fornecedor, custoUnitario: m.custo_unitario, estoqueMinimo: m.estoque_minimo, catalogo: m.catalogo === 1,
     })),
     saldos: new Map(saldos.results.map((s) => [s.material_id, s.saldo])),
-    retirado: new Map(retirado.results.map((r) => [`${r.producao_id}|${r.material_id}`, r.total])),
+    retirado: new Map(retirado.results.map((r) => [`${r.producao_id}|${r.material_id}`, Math.max(0, r.total)])), // o que saiu menos o que voltou
   };
 }
 
