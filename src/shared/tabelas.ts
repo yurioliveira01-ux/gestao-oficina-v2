@@ -329,6 +329,7 @@ export const TABELAS = {
       producao_id: r('Projeto', 'producao'),
       motivo: t('Motivo'),
       retorno: b('Retorno ao estoque (devolução)'),
+      ajuste: b('Ajuste de inventário (contagem)'),
     },
   },
 

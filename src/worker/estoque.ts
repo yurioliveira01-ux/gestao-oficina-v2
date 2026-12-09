@@ -65,10 +65,24 @@ async function conferirRetorno(ctx: Contexto, acao: Acao, atual: Registro | null
     throw new ErroApi(422, 'campo_invalido', `Não dá para devolver mais do que saiu para este projeto: saiu ${formatarQuantidade(saiu)}, já voltou ${formatarQuantidade(voltou)}.`, { campo: 'quantidade' });
 }
 
+/**
+ * Ajuste de inventário: depois de contar o estoque, a diferença entra (sobra) ou sai (falta) como ajuste.
+ * Não tem projeto, equipe, nota nem fornecedor, o motivo é obrigatório e o custo é o cadastrado.
+ */
+function conferirAjuste(acao: Acao, atual: Registro | null, dados: Record<string, unknown>, r: Record<string, unknown>, custoCadastrado: number | null) {
+  dados.ajuste = true;
+  for (const campo of ['fornecedor', 'nota_numero', 'destino', 'producao_id', 'integrante_id', 'equipe_id', 'retorno'])
+    if (acao === 'criar' || r[campo] != null) dados[campo] = null;
+  if (!String(r.motivo ?? '').trim()) throw new ErroApi(422, 'campo_invalido', 'Explique o motivo do ajuste (por exemplo: contagem do inventário).', { campo: 'motivo' });
+  if (acao === 'criar' && dados.custo_unitario == null) dados.custo_unitario = custoCadastrado ?? null;
+}
+
 registrarGancho('movimentacoes', {
   async antes(ctx, acao, atual, dados) {
     if (acao === 'apagar') return;
     if (acao === 'criar' || acao === 'alterar') {
+      // Ajuste de inventário nunca muda de natureza depois de gravado.
+      if (atual && 'ajuste' in dados && ehRetorno(dados.ajuste) !== ehRetorno(atual.ajuste)) dados.ajuste = atual.ajuste;
       const r = { ...(atual ?? {}), ...dados } as Record<string, unknown>;
       const material = await ctx.env.DB.prepare('SELECT nome, unidade, catalogo, custo_unitario, excluido_em FROM materiais WHERE id = ?')
         .bind(r.material_id)
@@ -76,7 +90,8 @@ registrarGancho('movimentacoes', {
       if (!material) throw new ErroApi(422, 'campo_invalido', 'Material não encontrado.', { campo: 'material_id' });
       if (material.catalogo) throw new ErroApi(422, 'campo_invalido', 'Materiais do catálogo de referência não têm saldo.', { campo: 'material_id' });
       if (material.excluido_em && acao === 'criar') throw new ErroApi(422, 'campo_invalido', 'Este material está na lixeira.', { campo: 'material_id' });
-      if (r.sentido === 'saida') {
+      if (ehRetorno(r.ajuste)) conferirAjuste(acao, atual, dados, r, material.custo_unitario);
+      else if (r.sentido === 'saida') {
         // Saída: não tem nota; uso geral ou para um projeto; sempre com a equipe que retirou.
         if (atual?.sentido !== 'saida' || 'fornecedor' in dados) dados.fornecedor = null;
         if (atual?.sentido !== 'saida' || 'nota_numero' in dados) dados.nota_numero = null;
