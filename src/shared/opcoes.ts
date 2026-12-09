@@ -48,6 +48,7 @@ export const FORMATOS_PAGAMENTO = ['partes', 'antigo'] as const;
 export const TIPOS_DESPESA_EXTRA = ['hora-extra', 'alimentacao', 'compra-extra'] as const;
 export const SENTIDOS_MOVIMENTACAO = ['entrada', 'saida'] as const;
 export const DESTINOS_SAIDA = ['geral', 'projeto'] as const;
+export const FORMAS_LANCAMENTO = ['entrada', 'vista', 'entrega', 'cartao', 'debito', 'santander', 'cheque', 'parcelado', 'outra'] as const;
 export const TIPOS_LANCAMENTO = ['Receita', 'Despesa'] as const;
 export const SITUACOES_LANCAMENTO = ['Pendente', 'Liquidado'] as const;
 export const TIPOS_POSVENDA = ['Pesquisa de satisfação', 'Manutenção', 'Pós-venda'] as const;

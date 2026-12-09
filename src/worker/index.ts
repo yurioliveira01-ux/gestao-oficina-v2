@@ -18,6 +18,7 @@ import { baixarNota, enviarNota, importarMarcenPro, usoDosMateriais } from './es
 import { importarLinhas, limparRemovidosNoV84, originalDoV84 } from './importacao';
 import { duplicarAmbiente, duplicarOrcamento } from './duplicar';
 import './producao'; // ganchos: cliente do projeto da produção
+import './financeiro'; // ganchos: valor líquido dos lançamentos e despesas automáticas
 import './orcamentos'; // ganchos: número do orçamento, cliente que acompanha a produção
 import type { RespostaCompras, RespostaEu } from '../shared/api';
 
