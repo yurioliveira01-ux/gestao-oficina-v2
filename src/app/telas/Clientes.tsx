@@ -9,7 +9,7 @@ import { EditorRegistro, FormularioNovo, combina } from '../componentes/Registro
 import { BuscaCep } from '../componentes/BuscaCep';
 import { data } from '../formato';
 
-const CAMPOS = ['nome', 'documento', 'nascimento', 'telefone', 'email', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado', 'etapa', 'observacoes'];
+const CAMPOS = ['nome', 'documento', 'rg', 'estado_civil', 'nacionalidade', 'profissao', 'nascimento', 'telefone', 'email', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado', 'etapa', 'observacoes'];
 const BUSCA = ['nome', 'telefone', 'email', 'cidade', 'bairro', 'documento', 'rua'];
 
 const assinar = (f: () => void) => {
