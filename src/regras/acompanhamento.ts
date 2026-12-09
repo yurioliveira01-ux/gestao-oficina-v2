@@ -177,3 +177,88 @@ export function projetosComEquipeDaProducao<P extends { id?: string; team?: stri
   }
   return projetos.map((p) => (p.id !== undefined && doTrabalho.has(p.id) ? { ...p, team: doTrabalho.get(p.id) } : p));
 }
+
+// ---------------------------------------------------------------- finalizados
+
+export interface ProjetoFinalizadoEntrada {
+  id: string;
+  nome: string;
+  cliente?: string | null;
+  /** A equipe da conclusão ou, sem ela, a atual do projeto. */
+  equipe?: string | null;
+  inicioReal?: string | null;
+  inicioPrevisto?: string | null;
+  entrouEm?: string | null;
+  dataConclusao?: string | null;
+  /** O prazo da conclusão ou, sem ele, o atual do projeto. */
+  prazo?: string | null;
+}
+
+export interface Finalizado {
+  id: string;
+  nome: string;
+  cliente: string;
+  equipe: string;
+  inicio: string | null;
+  conclusao: string | null;
+  /** AAAA-MM da conclusão; vazio quando o projeto não tem data de conclusão. */
+  mes: string;
+  duracaoDias: number | null;
+  prazo: string | null;
+  /** Verdadeiro se concluiu até o prazo; nulo quando falta o prazo ou a data de conclusão. */
+  noPrazo: boolean | null;
+  atrasouDias: number | null;
+}
+
+/** Todos os projetos finalizados (com ou sem equipe, com ou sem data de conclusão), do mais recente para o mais antigo. */
+export function listarFinalizados(projetos: ProjetoFinalizadoEntrada[]): Finalizado[] {
+  return projetos
+    .map((p): Finalizado => {
+      const conclusao = dia(p.dataConclusao);
+      const inicio = dia(p.inicioReal) ?? dia(p.inicioPrevisto) ?? dia(p.entrouEm);
+      const prazo = dia(p.prazo);
+      const atrasou = conclusao && prazo ? Math.max(0, diasEntre(prazo, conclusao)) : null;
+      return {
+        id: p.id,
+        nome: p.nome,
+        cliente: p.cliente?.trim() || '',
+        equipe: p.equipe?.trim() || SEM_EQUIPE_ACOMPANHAMENTO,
+        inicio,
+        conclusao,
+        mes: conclusao ? conclusao.slice(0, 7) : '',
+        duracaoDias: inicio && conclusao && conclusao >= inicio ? diasEntre(inicio, conclusao) : null,
+        prazo,
+        noPrazo: atrasou === null ? null : atrasou === 0,
+        atrasouDias: atrasou,
+      };
+    })
+    .sort((a, b) => (a.conclusao === null ? 1 : 0) - (b.conclusao === null ? 1 : 0) || (b.conclusao ?? '').localeCompare(a.conclusao ?? '') || ptBR.compare(a.nome, b.nome));
+}
+
+export interface ResumoFinalizadosDaEquipe {
+  equipe: string;
+  quantos: number;
+  noPrazo: number;
+  atrasados: number;
+  /** Sem prazo ou sem data de conclusão: não dá para dizer se foi no prazo. */
+  semInformacao: number;
+  mediaDuracaoDias: number | null;
+}
+
+export function resumoDosFinalizados(lista: Finalizado[]): ResumoFinalizadosDaEquipe[] {
+  const grupos = new Map<string, Finalizado[]>();
+  for (const f of lista) grupos.set(f.equipe, [...(grupos.get(f.equipe) ?? []), f]);
+  return [...grupos]
+    .map(([equipe, itens]): ResumoFinalizadosDaEquipe => {
+      const duracoes = itens.map((i) => i.duracaoDias).filter((d): d is number => d !== null);
+      return {
+        equipe,
+        quantos: itens.length,
+        noPrazo: itens.filter((i) => i.noPrazo === true).length,
+        atrasados: itens.filter((i) => i.noPrazo === false).length,
+        semInformacao: itens.filter((i) => i.noPrazo === null).length,
+        mediaDuracaoDias: duracoes.length ? Math.round(duracoes.reduce((t, d) => t + d, 0) / duracoes.length) : null,
+      };
+    })
+    .sort((a, b) => (a.equipe === SEM_EQUIPE_ACOMPANHAMENTO ? 1 : b.equipe === SEM_EQUIPE_ACOMPANHAMENTO ? -1 : ptBR.compare(a.equipe, b.equipe)));
+}
