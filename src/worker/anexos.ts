@@ -14,7 +14,7 @@ export function extensaoPermitida(nome: string, categoria: 'briefing' | 'detalha
   return DOCUMENTO.test(nome) || (categoria === 'briefing' && PROJETO.test(nome));
 }
 
-function tipoDoArquivo(nome: string) {
+export function tipoDoArquivo(nome: string) {
   const ext = nome.split('.').pop()?.toLowerCase() ?? '';
   const tipos: Record<string, string> = {
     pdf: 'application/pdf',
@@ -73,9 +73,9 @@ export async function enviarAnexo(ctx: Contexto, req: Request, briefingId: strin
 }
 
 /** Baixa o arquivo de um anexo (o perfil precisa poder ver o registro). */
-export async function baixarAnexo(ctx: Contexto, id: string, abrir: boolean) {
-  const anexo = await obter(ctx, 'anexos', id);
-  const chave = await ctx.env.DB.prepare('SELECT chave_armazenamento FROM anexos WHERE id = ?').bind(id).first<{ chave_armazenamento: string }>();
+export async function baixarAnexo(ctx: Contexto, id: string, abrir: boolean, tabela: 'anexos' | 'notas_fiscais' = 'anexos') {
+  const anexo = await obter(ctx, tabela, id);
+  const chave = await ctx.env.DB.prepare(`SELECT chave_armazenamento FROM ${tabela} WHERE id = ?`).bind(id).first<{ chave_armazenamento: string }>();
   const objeto = chave && (await ctx.env.ARQUIVOS.get(chave.chave_armazenamento));
   if (!objeto) throw new ErroApi(404, 'arquivo_ausente', 'O arquivo deste anexo não foi encontrado no armazenamento.');
   const nome = String(anexo.nome_arquivo ?? 'anexo');
