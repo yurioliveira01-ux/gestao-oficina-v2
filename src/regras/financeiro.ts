@@ -15,6 +15,10 @@ export interface Lancamento {
   orcamento_id?: unknown;
 }
 
+/** O financeiro só mostra lançamentos com vencimento a partir desta data (1º de dezembro de 2026): os anteriores não entram. */
+export const FINANCEIRO_DESDE = '2026-12-01';
+export const noFinanceiro = (l: Record<string, unknown>) => typeof l.vencimento === 'string' && l.vencimento >= FINANCEIRO_DESDE;
+
 const valorDe = (x: Lancamento) => (typeof x.valor === 'number' && Number.isFinite(x.valor) ? x.valor : 0);
 const soma = (lista: Lancamento[], tipo: string, situacao?: string) =>
   cents(lista.filter((x) => x.tipo === tipo && (!situacao || x.situacao === situacao)).reduce((t, x) => t + valorDe(x), 0));

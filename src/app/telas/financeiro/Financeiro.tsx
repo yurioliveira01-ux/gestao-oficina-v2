@@ -15,7 +15,7 @@ import { csvDoFinanceiro, paraRelatorio, resumoDoCaixa, simular } from '../../..
 import { useOrcamentos, tituloOrcamento } from '../orcamentos/dados';
 import { Linhas } from '../orcamentos/Editor';
 import { irPara, useConsulta } from '../estoque/dados';
-import { anosDe, useResumoDosProjetos } from './dados';
+import { anosDe, useLancamentos, useResumoDosProjetos } from './dados';
 import { CAMPOS_LANCAMENTO as CAMPOS, ExtrasDoLancamento } from './Lancamento';
 import { FinanceiroPorProjeto } from './PorProjeto';
 
@@ -31,7 +31,7 @@ function Indicador({ rotulo, valor, nota }: { rotulo: string; valor: string; not
 }
 
 function FluxoDeCaixa() {
-  const lancamentos = useTabela('lancamentos');
+  const lancamentos = useLancamentos();
   const { lista: orcamentos } = useOrcamentos();
   const conexao = useConexao();
   const consulta = useConsulta();
@@ -42,7 +42,11 @@ function FluxoDeCaixa() {
   const [novo, setNovo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const hoje = hojeEmSaoPaulo();
-  const tituloPorId = useMemo(() => new Map(orcamentos.map((x) => [x.orcamento.id, tituloOrcamento(x.orcamento)])), [orcamentos]);
+  const clientes = useTabela('clientes');
+  const tituloPorId = useMemo(() => {
+    const nomes = new Map(clientes.lista.map((c) => [c.id, String(c.nome ?? '')]));
+    return new Map(orcamentos.map((x) => [x.orcamento.id, [nomes.get(String(x.orcamento.cliente_id)), tituloOrcamento(x.orcamento)].filter(Boolean).join(' · ')]));
+  }, [orcamentos, clientes.lista]);
   const titulo = (id: unknown) => tituloPorId.get(String(id)) ?? '';
   const impostoDe = (id: unknown) => {
     const v = orcamentos.find((x) => x.orcamento.id === id)?.orcamento.imposto;
@@ -215,7 +219,7 @@ function FluxoDeCaixa() {
 }
 
 function GraficoAnual() {
-  const lancamentos = useTabela('lancamentos');
+  const lancamentos = useLancamentos();
   const atual = hojeEmSaoPaulo().slice(0, 4);
   const [ano, setAno] = useState(atual);
   const liquidados = lancamentos.lista.filter((l) => l.situacao === 'Liquidado').map(paraRelatorio);
@@ -247,7 +251,7 @@ function GraficoAnual() {
 
 function LucroPorProjeto() {
   const { lista, carregada } = useResumoDosProjetos();
-  const lancamentos = useTabela('lancamentos');
+  const lancamentos = useLancamentos();
   const [filtro, setFiltro] = useState<'todos' | 'andamento' | 'concluidos'>('todos');
   const recebido = (orcamentoId: unknown) =>
     lancamentos.lista.filter((l) => l.orcamento_id === orcamentoId && l.tipo === 'Receita' && l.situacao === 'Liquidado').reduce((t, l) => t + (Number(l.valor) || 0), 0);

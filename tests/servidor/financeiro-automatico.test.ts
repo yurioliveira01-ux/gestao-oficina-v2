@@ -137,6 +137,16 @@ describe('a produção alimenta as despesas do projeto', () => {
     expect(ds.map((d) => d.categoria)).toEqual(['Alimentação']);
   });
 
+  it('despesa datada antes de 1º de dezembro de 2026 não entra no financeiro', async () => {
+    const { o, p } = await projeto();
+    await criar('despesas_extras', { producao_id: p.id, tipo: 'hora-extra', quantidade: 2, valor_unitario: 50, data: '2026-11-20' });
+    await criar('despesas_extras', { producao_id: p.id, tipo: 'alimentacao', quantidade: 1, valor_unitario: 30, data: '2026-12-01' });
+    const ds = await esperar(() => despesas(o.id), (x) => x.length === 1);
+    await new Promise((r) => setTimeout(r, 200));
+    expect((await despesas(o.id)).map((d) => [d.categoria, d.vencimento])).toEqual([['Alimentação', '2026-12-01']]);
+    expect(ds).toHaveLength(1);
+  });
+
   it('projeto sem orçamento ligado não entra no financeiro', async () => {
     const p = await criar('producao', { nome_projeto: 'Avulso', etapa: 'Projeto executivo', custo_real_mdf: 100 });
     await new Promise((r) => setTimeout(r, 200));

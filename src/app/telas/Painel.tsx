@@ -21,7 +21,7 @@ import { hojeEmSaoPaulo } from '../../regras';
 import { monthlyFlow, reportMonths } from '../../regras/nucleo/relatorios';
 import { entregasDaProducao, paraRelatorio, resumoDoCaixa } from '../../regras/financeiro';
 import { useOrcamentos, type Orcamento } from './orcamentos/dados';
-import { anosDe, useResumoDosProjetos, vendaAprovada, type ResumoProjeto } from './financeiro/dados';
+import { anosDe, useLancamentos, useResumoDosProjetos, vendaAprovada, type ResumoProjeto } from './financeiro/dados';
 import { qtd, useEstoque } from './estoque/dados';
 
 function Numero({ valor, rotulo, href, alerta }: { valor: string | number; rotulo: string; href?: string; alerta?: boolean }) {
@@ -167,7 +167,7 @@ function ClientesNovos({ hoje }: { hoje: string }) {
 
 /** Os três gráficos do caixa (só administração): velas, receita × gastos e receita × receita líquida. */
 function GraficosDoCaixa({ ano, hoje, entregas }: { ano: string; hoje: string; entregas: ReactNode }) {
-  const lancamentos = useTabela('lancamentos');
+  const lancamentos = useLancamentos();
   const movimentos = lancamentos.lista.map(paraRelatorio);
   const { velas, saldoAntes } = velasDoCaixa(ano, movimentos, hoje);
   const meses = receitaEGastos(ano, movimentos, hoje);
@@ -371,7 +371,7 @@ function EntregasPorEquipe({ ano, hoje, medida, resumos, carregada }: { ano: str
 
 /** Fluxos dos últimos 3 meses e dos próximos 2 (como o v84): entregas e, para a administração, recebimentos. */
 function Fluxos({ admin, resumos, orcamentos, hoje }: { admin: boolean; resumos: ResumoProjeto[]; orcamentos: Orcamento[]; hoje: string }) {
-  const lancamentos = useTabela('lancamentos', admin);
+  const lancamentos = useLancamentos(admin);
   const producao = useTabela('producao');
   const porProducao = new Map(resumos.map((r) => [r.projeto.p.id, r]));
   const entregas = entregasDaProducao(producao.lista as never, (id) => {
@@ -416,7 +416,7 @@ function Fluxos({ admin, resumos, orcamentos, hoje }: { admin: boolean; resumos:
 
 /** Filtro do ano (vale para todos os gráficos abaixo dele) e os gráficos de cada perfil. */
 function Graficos({ admin, hoje, resumos, carregada, orcamentos }: { admin: boolean; hoje: string; resumos: ResumoProjeto[]; carregada: boolean; orcamentos: Orcamento[] }) {
-  const lancamentos = useTabela('lancamentos', admin);
+  const lancamentos = useLancamentos(admin);
   const producao = useTabela('producao');
   const atual = hoje.slice(0, 4);
   const [ano, setAno] = useState(atual);
@@ -462,7 +462,7 @@ function Graficos({ admin, hoje, resumos, carregada, orcamentos }: { admin: bool
 function PainelGestao({ admin }: { admin: boolean }) {
   const clientes = useTabela('clientes');
   const briefings = useTabela('briefings');
-  const lancamentos = useTabela('lancamentos', admin);
+  const lancamentos = useLancamentos(admin);
   const { lista: orcamentos, carregado } = useOrcamentos();
   const { lista: resumos, carregada } = useResumoDosProjetos();
   const hoje = useHoje();
