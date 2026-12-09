@@ -194,13 +194,13 @@ const RODADA = String(Date.now()).slice(-5);
   (await taina.getByRole('button', { name: 'Entrada' }).count()) === 0 ? ok('vendas vê o saldo sem botões de lançamento') : falha('vendas não deveria lançar');
   (await taina.getByRole('tab', { name: 'Catálogo de MDF' }).count()) ? ok('vendas vê o catálogo') : falha('vendas sem catálogo');
 
-  // 10. Almoxarifado não vê custos nem o catálogo
+  // 10. Almoxarifado vê os custos do estoque (cadastra os custos), mas não o catálogo de referência
   await mat.goto(B + '/#/estoque');
   await mat.getByRole('heading', { name: 'Estoque' }).waitFor();
   const textoMat = await mat.locator('main, body').first().innerText();
-  !textoMat.includes('R$') && (await mat.getByRole('tab', { name: 'Catálogo de MDF' }).count()) === 0
-    ? ok('almoxarifado não vê valores nem o catálogo')
-    : falha('almoxarifado vendo valores ou catálogo');
+  textoMat.includes('R$') && (await mat.getByRole('tab', { name: 'Catálogo de MDF' }).count()) === 0
+    ? ok('almoxarifado vê os custos do estoque e não vê o catálogo')
+    : falha('almoxarifado sem custos ou vendo o catálogo');
   await foto(mat, '12-celular-estoque');
 
   await browser.close();

@@ -36,12 +36,12 @@ describe('registrar o retorno', () => {
     expect(await saldo(dob.id)).toBe(antes + 4);
   });
 
-  it('o custo do retorno é o cadastrado do material (o almoxarifado não informa nem vê valores)', async () => {
+  it('o custo do retorno é o cadastrado do material', async () => {
     const { dob, p } = await cenario();
     const r = await tentar(MATHEUS, retorno(dob, { producao_id: p.id }));
     const gravado = await env.DB.prepare('SELECT custo_unitario FROM movimentacoes WHERE id = ?').bind(r.corpo.registro.id).first<{ custo_unitario: number }>();
     expect(gravado!.custo_unitario).toBe(4);
-    expect(r.corpo.registro.custo_unitario).toBeUndefined(); // o almoxarifado não recebe o valor
+    expect(r.corpo.registro.custo_unitario).toBe(4);
   });
 
   it('retorno de uso geral (sem projeto) é permitido, sem limite de quantidade', async () => {

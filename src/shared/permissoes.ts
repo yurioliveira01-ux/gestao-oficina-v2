@@ -64,27 +64,33 @@ export const PERMISSOES: Record<NomeTabela, Record<Perfil, Regra>> = {
   producao: {
     administrador: TUDO,
     vendas: VE_SEM_VALORES,
-    almoxarifado: { ler: 'restrita', campos: ['nome_projeto', 'cliente_id', 'etapa', 'equipe_id', 'orcamento_id'], gravar: 'nada' },
+    // O almoxarifado também lança o custo real do projeto (MDF/fita e ferragens). Valor de venda ele nunca vê:
+    // está no orçamento (sem acesso) e não em campo da produção.
+    almoxarifado: {
+      ler: 'restrita',
+      campos: ['nome_projeto', 'cliente_id', 'etapa', 'equipe_id', 'orcamento_id', 'custo_real_mdf', 'custo_real_ferragens'],
+      gravar: ['custo_real_mdf', 'custo_real_ferragens'],
+    },
   },
   // Ajustes da lista de compras: o almoxarifado ajusta pela tela (rota própria); aqui só lê.
   compras_ajustes: { administrador: TUDO, vendas: NADA, almoxarifado: VE },
   despesas_extras: { administrador: TUDO, vendas: VE_SEM_VALORES, almoxarifado: NADA },
 
-  // Estoque: vendas vê catálogo e custos; almoxarifado lança quantidades, sem valores.
-  // O almoxarifado cadastra materiais novos (sem custo) e não vê o catálogo de referência (não tem saldo).
+  // Estoque: vendas vê catálogo e custos; o almoxarifado lança quantidades e também os custos dos materiais.
+  // Ele cadastra materiais (com custo) e não vê o catálogo de referência (não tem saldo).
   materiais: {
     administrador: TUDO,
     vendas: VE,
     almoxarifado: {
-      ler: 'sem_valores',
-      gravar: ['nome', 'tipo', 'categoria', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo'],
+      ler: 'tudo',
+      gravar: ['nome', 'tipo', 'categoria', 'fornecedor', 'descricao', 'unidade', 'estoque_minimo', 'custo_unitario'],
       linhas: { sql: 'catalogo = 0', js: (r) => !r.catalogo },
     },
   },
   movimentacoes: {
     administrador: TUDO,
     vendas: VE,
-    almoxarifado: { ler: 'sem_valores', gravar: camposSemValor('movimentacoes') },
+    almoxarifado: TUDO,
   },
 
   // Equipes: vendas vê (agenda), sem custos; almoxarifado vê os nomes (saída de material).
@@ -163,7 +169,7 @@ export const TELAS = [
   { id: 'estoque', nome: 'Estoque', etapa: 5, perfis: ['administrador', 'vendas', 'almoxarifado'] },
   { id: 'entrada-saida', nome: 'Entrada e saída rápida', etapa: 5, perfis: ['administrador', 'almoxarifado'] },
   { id: 'compras', nome: 'Lista de compras', etapa: 5, perfis: ['administrador', 'almoxarifado'] },
-  { id: 'aguardando-custo', nome: 'Aguardando custo', etapa: 5, perfis: ['administrador'] },
+  { id: 'aguardando-custo', nome: 'Aguardando custo', etapa: 5, perfis: ['administrador', 'almoxarifado'] },
   { id: 'relatorios-equipe', nome: 'Relatórios de equipe', etapa: 6, perfis: ['administrador'] },
   { id: 'financeiro', nome: 'Financeiro', etapa: 6, perfis: ['administrador'] },
   { id: 'posvenda', nome: 'Pós-venda', etapa: 6, perfis: ['administrador', 'vendas', 'almoxarifado'] },

@@ -213,7 +213,8 @@ export function numeroDe(texto: string) {
 
 function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial: string | null; aoGravar: (msg: string, alerta?: string) => void }) {
   const usuario = useUsuario();
-  const admin = usuario.perfil === 'administrador';
+  // Administração e almoxarifado informam o custo (vazio = aguardando custo).
+  const informaCusto = usuario.perfil === 'administrador' || usuario.perfil === 'almoxarifado';
   const conexao = useConexao();
   const [material, setMaterial] = useState<string | null>(inicial);
   const [quantidade, setQuantidade] = useState('');
@@ -257,7 +258,7 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
             fornecedor: fornecedor.trim() || null,
             nota_numero: nota.trim() || null,
             motivo: motivo.trim() || null,
-            ...(admin && c !== null ? { custo_unitario: c } : {}),
+            ...(informaCusto && c !== null ? { custo_unitario: c } : {}),
           };
           const { registro: r, repetido } = await dados.criarUmaVez('movimentacoes', conteudo, codigo.para(conteudo));
           codigo.concluir();
@@ -287,7 +288,7 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
       }}
     >
       <h2>Registrar entrada</h2>
-      <SeletorMaterial estoque={estoque} valor={material} aoMudar={setMaterial} permitirNovo mostrarCusto={admin} />
+      <SeletorMaterial estoque={estoque} valor={material} aoMudar={setMaterial} permitirNovo mostrarCusto={informaCusto} />
       <div className="grade-campos">
         <label className="campo">
           <span className="campo-rotulo">
@@ -312,7 +313,7 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
           <span className="campo-rotulo">Data</span>
           <input type="date" value={quando} max={hojeEmSaoPaulo()} onChange={(e) => setQuando(e.target.value || hojeEmSaoPaulo())} />
         </label>
-        {admin && (
+        {informaCusto && (
           <label className="campo">
             <span className="campo-rotulo">Custo unitário (R$)</span>
             <input inputMode="decimal" value={custo} onChange={(e) => setCusto(e.target.value)} placeholder="vazio = aguardando custo" />
@@ -348,7 +349,6 @@ function FormEntrada({ estoque, inicial, aoGravar }: { estoque: Estoque; inicial
           </button>
         </p>
       )}
-      {!admin && <p className="fino">O custo é preenchido pela administração na lista “Aguardando custo”.</p>}
       {erro && (
         <p className="erro" role="alert">
           {erro}
