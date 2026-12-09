@@ -41,6 +41,18 @@ export async function acompanharCliente(ctx: Contexto, orcamentoId: string, anti
   return results.length;
 }
 
+/**
+ * Aprovada a venda, o cliente passa sozinho para a etapa "Fechado" (qualquer etapa anterior, inclusive "Perdido").
+ * Quem aprova (vendas) pode não editar clientes: a troca é automática e fica no histórico em nome de quem aprovou.
+ */
+export async function fecharCliente(ctx: Contexto, clienteId: string | null | undefined): Promise<void> {
+  if (!clienteId) return;
+  const c = await ctx.env.DB.prepare('SELECT id, versao, etapa FROM clientes WHERE id = ? AND excluido_em IS NULL').bind(clienteId).first<{ id: string; versao: number; etapa: string }>();
+  if (!c || c.etapa === 'Fechado') return;
+  const automatico: Contexto = { ...ctx, usuario: { ...ctx.usuario, perfil: 'administrador' } };
+  await alterar(automatico, 'clientes', c.id, { versao: c.versao, dados: {} }, { etapa: 'Fechado' });
+}
+
 /** Situações em que a venda conta como aprovada (total ou parcial). */
 export const SITUACOES_APROVADAS = ['Aprovado', 'Parcialmente aprovado'];
 
