@@ -285,3 +285,41 @@ describe('só os materiais parecidos vão à IA, e a falha aparece', () => {
     expect(chamadas).toHaveLength(1);
   });
 });
+
+describe('sugestões de um projeto só', () => {
+  async function doisProjetos() {
+    const c = await cenario();
+    const outro = await criar('orcamentos', { nome_projeto: 'Quarto do Zé', modo_precificacao: 'Multiplicador', pagamento_formato: 'antigo', situacao: 'Aprovado' }, TAINA);
+    const prod = await criar('producao', { orcamento_id: outro.id, nome_projeto: 'Quarto do Zé', etapa: 'Projeto executivo' });
+    const amb = await criar('orcamento_ambientes', { orcamento_id: outro.id, nome: 'Quarto', ordem: 0, aprovado: true }, TAINA);
+    const itemOutro = await criar('orcamento_itens', { orcamento_id: outro.id, ambiente_id: amb.id, tipo: 'Materiais', nome: 'fita de borda branca avulsa', unidade: 'm', quantidade: 3, perda: 0, ordem: 1 }, TAINA);
+    const doPrimeiro = (await chamar(YURI, 'GET', '/api/compras')).corpo.revisar.find((r: any) => r.itemId === c.i1.id).producaoId;
+    return { c, itemOutro, prod, doPrimeiro };
+  }
+
+  it('com producaoId, só os itens daquele projeto vão à IA e só eles voltam com sugestão', async () => {
+    const { c, itemOutro, prod, doPrimeiro } = await doisProjetos();
+    comChave();
+    interceptar(() => texto(JSON.stringify([{ itemId: itemOutro.id, materialId: c.fita.id }, { itemId: c.i1.id, materialId: c.mdf.id }])));
+    const r = await chamar(MATHEUS, 'POST', '/api/compras/sugestoes', { producaoId: prod.id });
+    expect(r.status).toBe(200);
+    const enviado = JSON.parse(JSON.parse(String(chamadas[0].init.body)).messages[0].content).itens.map((i: any) => i.itemId);
+    expect(enviado).toEqual([itemOutro.id]);
+    expect(r.corpo.sugestoes).toEqual([{ itemId: itemOutro.id, materialId: c.fita.id }]); // o item do outro projeto, mesmo sugerido pela IA, é descartado
+    const doPrimeiroProjeto = await chamar(MATHEUS, 'POST', '/api/compras/sugestoes', { producaoId: doPrimeiro });
+    const enviado2 = JSON.parse(JSON.parse(String(chamadas[1].init.body)).messages[0].content).itens.map((i: any) => i.itemId);
+    expect(enviado2).not.toContain(itemOutro.id);
+    expect(doPrimeiroProjeto.status).toBe(200);
+  });
+
+  it('sem producaoId continua valendo para todos os projetos; projeto inexistente dá 404', async () => {
+    const { c, itemOutro } = await doisProjetos();
+    comChave();
+    interceptar(() => texto('[]'));
+    await sugerir();
+    const todos = JSON.parse(JSON.parse(String(chamadas[0].init.body)).messages[0].content).itens.map((i: any) => i.itemId);
+    expect(todos).toContain(itemOutro.id);
+    expect(todos).toContain(c.i1.id);
+    expect((await chamar(MATHEUS, 'POST', '/api/compras/sugestoes', { producaoId: 'nao-existe' })).status).toBe(404);
+  });
+});

@@ -61,8 +61,10 @@ const R = String(Date.now()).slice(-6);
   (await yuri.locator('.cartao-projeto').filter({ hasText: `Cozinha ${R}` }).count()) === 1 ? ok('o projeto aparece uma vez, com a lista só dele') : falha('projeto repetido');
   await foto(yuri, 'compras-01-admin');
 
-  // 2. Seção Revisar dentro do projeto, com a sugestão guardada já escolhida.
+  // 2. Itens sem material dentro do projeto, com a sugestão guardada já escolhida.
   const revisar = cartao.locator('.revisar-do-projeto');
+  (await revisar.getByRole('heading', { name: 'Itens sem material' }).count()) ? ok('a seção dos itens sem material tem nome próprio') : falha('seção sem o nome "Itens sem material"');
+  (await cartao.getByRole('button', { name: 'Revisar', exact: true }).isDisabled()) ? ok('Revisar fica travado enquanto houver item sem material') : falha('Revisar liberado com item sem material');
   await revisar.waitFor();
   const linha = revisar.locator('tr', { hasText: `fita de borda branca ${R}` }).first();
   const escolhido = await linha.getByLabel('Material').inputValue();
@@ -90,7 +92,28 @@ const R = String(Date.now()).slice(-6);
     () => ok('depois de confirmar, o item entra na lista do projeto'),
     () => falha('item ligado não apareceu na lista do projeto'),
   );
-  (await revisarM.getByText(`fita de borda branca ${R}`).count()) === 0 ? ok('o item sai da seção Revisar') : falha('item continua em Revisar');
+  (await revisarM.getByText(`fita de borda branca ${R}`).count()) === 0 ? ok('o item sai dos itens sem material') : falha('item continua nos itens sem material');
+
+  // 3b. Revisar (conferência) do projeto: agora liberado, fica registrado quem revisou, e vale só enquanto a lista não muda.
+  const botaoM = cartaoM.getByRole('button', { name: 'Revisar', exact: true });
+  (await botaoM.isEnabled()) ? ok('sem itens sem material, o botão Revisar do projeto fica liberado') : falha('Revisar continua travado');
+  await botaoM.click();
+  await cartaoM.getByText(/Revisada por Matheus/).waitFor({ timeout: 8000 }).then(
+    () => ok('o projeto mostra "Revisada por Matheus" com data e hora'),
+    () => falha('a revisão não apareceu no projeto'),
+  );
+  await yuri.reload();
+  const cartaoY = yuri.locator('.cartao-projeto', { has: yuri.getByRole('heading', { name: `Cozinha ${R}`, level: 2 }) });
+  await cartaoY.getByText(/Revisada por Matheus/).waitFor({ timeout: 8000 }).then(
+    () => ok('o administrador também vê quem revisou'),
+    () => falha('o administrador não viu a revisão'),
+  );
+  await api(yuri, 'POST', '/api/t/movimentacoes', { dados: { material_id: mdf.id, sentido: 'entrada', quantidade: 1, data: '2026-12-01' } });
+  await cartaoY.getByText(/A lista mudou desde a revisão de Matheus/).waitFor({ timeout: 10000 }).then(
+    () => ok('mexeu no estoque: a revisão deixa de valer e o projeto avisa'),
+    () => falha('a revisão continuou valendo depois da mudança'),
+  );
+  await foto(yuri, 'compras-03-revisao');
 
   // 4. Copiar mensagem.
   await cartaoM.getByRole('button', { name: `Copiar mensagem — ${FORN}` }).click();

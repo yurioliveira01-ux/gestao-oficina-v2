@@ -4,7 +4,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv, Env } from './env';
 import { exigirAdministrador, exigirLogin, exigirPerfil } from './auth';
-import { carregarEntrada, ligarItem, montarCompras } from './compras';
+import { carregarEntrada, conferirLista, ligarItem, montarCompras } from './compras';
 import { iaConfigurada, redigirMensagem, sugerirLigacoesComStatus } from './compras-ia';
 import { calcularCompras, semValores } from '../regras/compras';
 import { ErroApi } from './conversao';
@@ -125,10 +125,22 @@ app.post('/api/compras/ligar', exigirPerfil('administrador', 'almoxarifado'), as
   return c.json({ ok: true });
 });
 
+app.post('/api/compras/conferir', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
+  if (typeof dados.producaoId !== 'string') throw new ErroApi(400, 'pedido_invalido', 'Informe o projeto.');
+  await conferirLista(contexto(c), dados.producaoId);
+  return c.json({ ok: true });
+});
+
 // Só sugere: não grava nada. Quem confirma a ligação é uma pessoa (/api/compras/ligar).
 app.post('/api/compras/sugestoes', exigirPerfil('administrador', 'almoxarifado'), async (c) => {
+  const dados = await corpo(c);
   const entrada = await carregarEntrada(contexto(c));
-  const { revisar } = calcularCompras(entrada);
+  const todos = calcularCompras(entrada).revisar;
+  // Com producaoId, só os itens daquele projeto; sem ele, os de todos os projetos.
+  const producaoId = typeof dados.producaoId === 'string' ? dados.producaoId : null;
+  const revisar = producaoId ? todos.filter((r) => r.producaoId === producaoId) : todos;
+  if (producaoId && revisar.length === 0) throw new ErroApi(404, 'sem_itens', 'Este projeto não tem itens para revisar agora.');
   const comuns = entrada.materiais.filter((m) => !m.catalogo);
   return c.json(await sugerirLigacoesComStatus(c.env, revisar, comuns));
 });
