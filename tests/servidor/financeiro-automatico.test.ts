@@ -146,6 +146,21 @@ describe('a produção alimenta as despesas do projeto', () => {
     expect(ds).toHaveLength(1);
   });
 
+  it('equipe terceirizada: o custo por projeto vira despesa e sai se a equipe deixar de ser a terceirizada', async () => {
+    const { o, p } = await projeto();
+    const terc = await criar('equipes', { nome: 'Terceirizada teste', terceirizada: true, ativa: true });
+    const interna = await criar('equipes', { nome: 'Produção teste', ativa: true });
+    const p2 = await alterar('producao', p, { equipe_id: terc.id, custo_terceirizado: 2500 });
+    let ds = await esperar(() => despesas(o.id), (x) => x.length === 1);
+    expect(ds.map((d) => [d.categoria, d.valor, d.situacao])).toEqual([['Equipe terceirizada', 2500, 'Liquidado']]);
+    const p3 = await alterar('producao', p2, { custo_terceirizado: 3000 });
+    ds = await esperar(() => despesas(o.id), (x) => x.some((d) => d.valor === 3000));
+    expect(ds).toHaveLength(1);
+    await alterar('producao', p3, { equipe_id: interna.id }); // equipe interna não tem custo por projeto
+    ds = await esperar(() => despesas(o.id), (x) => x.length === 0);
+    expect(ds).toHaveLength(0);
+  });
+
   it('projeto sem orçamento ligado não entra no financeiro', async () => {
     const p = await criar('producao', { nome_projeto: 'Avulso', etapa: 'Projeto executivo', custo_real_mdf: 100 });
     await new Promise((r) => setTimeout(r, 200));

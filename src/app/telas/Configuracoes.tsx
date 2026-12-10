@@ -363,7 +363,7 @@ function CartaoEquipe({ equipe, integrantes }: { equipe: Registro; integrantes: 
     <div className={`cartao ${equipe.ativa ? '' : 'apagado'}`}>
       <h2>{equipe.nome as string}</h2>
       <div className="grade-campos">
-        {['nome', 'custo_diario', 'custo_mensal', 'ativa'].map((c) => (
+        {['nome', 'custo_diario', 'custo_mensal', 'ativa', 'terceirizada'].map((c) => (
           <CampoEditavel key={c} tabela="equipes" nome={c} valor={edicao.valor(c)} aoMudar={(v) => edicao.mudar(c, v)} />
         ))}
       </div>

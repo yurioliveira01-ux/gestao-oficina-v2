@@ -70,6 +70,7 @@ export function calcularFinancas(projeto: Projeto, extrasDoProjeto: Registro[], 
       { ...o.calc.projeto, actualFinances: { ...o.calc.projeto.actualFinances, days: typeof p.dias_trabalhados === 'number' ? p.dias_trabalhados : undefined, groupedMaterialCosts: reais } },
       extrasDoProjeto,
       nomeEquipe,
+      projeto.equipe?.terceirizada && typeof p.custo_terceirizado === 'number' ? p.custo_terceirizado : undefined,
     ),
     o.calc.resultado.error ? undefined : o.calc.resultado.sale,
     typeof projeto.equipe?.custo_diario === 'number' ? (projeto.equipe.custo_diario as number) : undefined,
@@ -379,16 +380,18 @@ function Ficha({ projeto, hoje, agenda }: { projeto: Projeto; hoje: string; agen
           <div className="cartao">
             <h2>Mão de obra</h2>
             <div className="grade-campos">
-              <CampoAuto tabela="producao" registro={p} campo="dias_trabalhados" />
+              {projeto.equipe?.terceirizada ? <CampoAuto tabela="producao" registro={p} campo="custo_terceirizado" /> : <CampoAuto tabela="producao" registro={p} campo="dias_trabalhados" />}
             </div>
+            {Boolean(projeto.equipe?.terceirizada) && <p className="fino">Equipe terceirizada: cobra por projeto, sem diária. O valor combinado entra sozinho nas despesas do projeto no Financeiro.</p>}
             <Linhas
               linhas={[
                 ['Equipe responsável', (projeto.equipe?.nome as string) ?? 'Sem equipe'],
-                ['Diária da equipe', reais(financas.dailyRate)],
-                ['Mão de obra (dias × diária)', reais(financas.labor)],
+                ...(projeto.equipe?.terceirizada
+                  ? ([['Custo da equipe terceirizada (por projeto)', reais(p.custo_terceirizado)]] as [string, string][])
+                  : ([['Diária da equipe', reais(financas.dailyRate)], ['Mão de obra (dias × diária)', reais(financas.labor)]] as [string, string][])),
               ]}
             />
-            {financas.dailyRate === undefined && <p className="fino">{projeto.equipe ? 'Cadastre o custo diário da equipe em Configurações → Equipes.' : 'Defina a equipe responsável.'}</p>}
+            {financas.dailyRate === undefined && !projeto.equipe?.terceirizada && <p className="fino">{projeto.equipe ? 'Cadastre o custo diário da equipe em Configurações → Equipes.' : 'Defina a equipe responsável.'}</p>}
           </div>
         </div>
       )}

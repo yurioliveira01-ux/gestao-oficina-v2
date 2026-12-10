@@ -272,6 +272,7 @@ export const TABELAS = {
       dias_trabalhados: n('Dias trabalhados', { min: 0 }),
       custo_real_mdf: n('Custo real de MDF e fita (R$)', { min: 0, valor: true }),
       custo_real_ferragens: n('Custo real de ferragens (R$)', { min: 0, valor: true }),
+      custo_terceirizado: n('Custo da equipe terceirizada neste projeto (R$)', { min: 0, valor: true }),
       ambientes_concluidos: { tipo: 'json', rotulo: 'Ambientes concluídos pela equipe' },
       observacoes: t('Observações'),
       prazo_na_conclusao: d('Prazo na data da conclusão'),
@@ -359,6 +360,7 @@ export const TABELAS = {
       custo_diario: n('Custo diário (R$)', { min: 0, valor: true }),
       custo_mensal: n('Custo mensal (R$)', { min: 0, valor: true }),
       ativa: b('Ativa'),
+      terceirizada: b('Equipe terceirizada (cobra por projeto, sem custo diário)'),
     },
   },
 

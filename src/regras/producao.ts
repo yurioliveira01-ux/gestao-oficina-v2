@@ -9,7 +9,7 @@ type Linha = Record<string, unknown> & { id: string };
 const TIPO_V84: Record<string, string> = { 'hora-extra': 'hora-extra', alimentacao: 'alimentacao', 'compra-extra': 'material' };
 
 /** As despesas extras da produção entram no projeto como despesas (como no v84). */
-export function comDespesasExtras(projeto: ProjetoV84, extras: Linha[], nomeEquipe: (id: unknown) => string | undefined): ProjetoV84 {
+export function comDespesasExtras(projeto: ProjetoV84, extras: Linha[], nomeEquipe: (id: unknown) => string | undefined, custoTerceirizado?: number): ProjetoV84 {
   const itens: ItemV84[] = extras.map((x) => ({
     id: x.id,
     kind: 'Despesas',
@@ -23,6 +23,10 @@ export function comDespesasExtras(projeto: ProjetoV84, extras: Linha[], nomeEqui
     expenseDate: (x.data as string) ?? undefined,
     createdAt: (x.criado_em as string) ?? undefined,
   }));
+  // Equipe terceirizada: o valor combinado para executar o projeto entra como despesa (ela não tem custo diário).
+  if (typeof custoTerceirizado === 'number' && custoTerceirizado > 0) {
+    itens.push({ id: 'equipe-terceirizada', kind: 'Despesas', name: 'Equipe terceirizada', unit: 'projeto', qty: 1, cost: custoTerceirizado, loss: 0, expenseType: 'terceirizada' });
+  }
   return { ...projeto, items: [...projeto.items, ...itens] };
 }
 

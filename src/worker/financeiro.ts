@@ -7,7 +7,7 @@
 import { alterar, criar, excluir, registrarGancho, restaurar, type Contexto } from './registros';
 import { hojeEmSaoPaulo } from '../regras';
 import { FINANCEIRO_DESDE } from '../regras/financeiro';
-import { valorLiquido, recebimentosDaAprovacao, despesasDeMaterial, despesaDeExtra, type DespesaAutomatica } from '../regras/lancamentos-automaticos';
+import { valorLiquido, recebimentosDaAprovacao, despesasDeMaterial, despesaDeExtra, despesaDeTerceirizada, type DespesaAutomatica } from '../regras/lancamentos-automaticos';
 import type { Registro } from '../shared/tabelas';
 
 type Linha = Record<string, unknown>;
@@ -138,6 +138,9 @@ export async function lancarRecebimentos(ctx: Contexto, orcamento: Registro): Pr
 export async function sincronizarMateriais(ctx: Contexto, producao: Linha): Promise<void> {
   if (!producao.orcamento_id) return; // só projetos ligados a um orçamento aprovado entram no financeiro
   for (const d of despesasDeMaterial(producao, hojeEmSaoPaulo())) await manterDespesa(ctx, d, producao.orcamento_id as string, producao.excluido_em == null);
+  // Equipe terceirizada: o custo por projeto só conta enquanto a equipe do projeto for a terceirizada.
+  const equipe = producao.equipe_id ? await ctx.env.DB.prepare('SELECT terceirizada FROM equipes WHERE id = ?').bind(producao.equipe_id).first<{ terceirizada: number }>() : null;
+  await manterDespesa(ctx, despesaDeTerceirizada(producao, hojeEmSaoPaulo()), producao.orcamento_id as string, producao.excluido_em == null && equipe?.terceirizada === 1);
 }
 
 /** Hora extra, alimentação e compra extra → despesa do projeto (acompanha edição e exclusão). */
@@ -157,6 +160,6 @@ registrarGancho('despesas_extras', {
 
 export const aoAlterarProducao = (ctx: Contexto, registro: Registro | null, anterior: Registro | null) => {
   if (!registro) return;
-  const mudou = !anterior || ['custo_real_mdf', 'custo_real_ferragens', 'nome_projeto', 'orcamento_id', 'excluido_em'].some((c) => registro[c] !== anterior[c]);
+  const mudou = !anterior || ['custo_real_mdf', 'custo_real_ferragens', 'custo_terceirizado', 'equipe_id', 'nome_projeto', 'orcamento_id', 'excluido_em'].some((c) => registro[c] !== anterior[c]);
   if (mudou) ctx.esperar(sincronizarMateriais(ctx, registro).catch(registrarFalha));
 };

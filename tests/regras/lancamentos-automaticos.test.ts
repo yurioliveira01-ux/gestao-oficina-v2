@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { despesaDeExtra, despesasDeMaterial, linhasDePagamento, recebimentosDaAprovacao, somarDias, somarDiasUteis, valorLiquido } from '../../src/regras/lancamentos-automaticos';
+import { despesaDeTerceirizada, despesaDeExtra, despesasDeMaterial, linhasDePagamento, recebimentosDaAprovacao, somarDias, somarDiasUteis, valorLiquido } from '../../src/regras/lancamentos-automaticos';
 
 import { noFinanceiro } from '../../src/regras/financeiro';
 
@@ -90,4 +90,9 @@ describe('despesas da produção', () => {
     expect(d).toEqual({ chave: 'ext:x1', descricao: 'Hora extra – sábado · Cozinha', categoria: 'Hora extra', valor: 153, vencimento: '2026-12-05' });
   });
   it('sem data usa hoje', () => expect(despesaDeExtra({ id: 'x2', tipo: 'alimentacao', quantidade: 1, valor_unitario: 40 }, 'P', '2026-12-09').vencimento).toBe('2026-12-09'));
+});
+
+describe('equipe terceirizada', () => {
+  it('o custo por projeto vira despesa do projeto', () =>
+    expect(despesaDeTerceirizada({ id: 'p1', nome_projeto: 'Cozinha', custo_terceirizado: 2500 }, '2026-12-09')).toEqual({ chave: 'ter:p1', descricao: 'Equipe terceirizada · Cozinha', categoria: 'Equipe terceirizada', valor: 2500, vencimento: '2026-12-09' }));
 });

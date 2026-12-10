@@ -185,6 +185,17 @@ export function despesasDeMaterial(producao: Linha, hoje: string): DespesaAutoma
   }));
 }
 
+/** Equipe terceirizada: o valor combinado para executar o projeto (ela não tem custo diário) vira uma despesa do projeto. */
+export function despesaDeTerceirizada(producao: Linha, hoje: string): DespesaAutomatica {
+  return {
+    chave: `ter:${String(producao.id)}`,
+    descricao: `Equipe terceirizada · ${String(producao.nome_projeto ?? 'Projeto')}`,
+    categoria: 'Equipe terceirizada',
+    valor: cents(num(producao.custo_terceirizado) ?? 0),
+    vencimento: typeof producao.data_conclusao === 'string' && producao.data_conclusao ? producao.data_conclusao : hoje,
+  };
+}
+
 const ROTULO_EXTRA: Record<string, [string, string]> = {
   'hora-extra': ['Hora extra', 'Hora extra'],
   alimentacao: ['Alimentação', 'Alimentação'],
