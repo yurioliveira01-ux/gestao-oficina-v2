@@ -11,7 +11,7 @@ import { cents } from '../../../regras/nucleo/precificacao';
 import { useOrcamentos, tituloOrcamento } from '../orcamentos/dados';
 import { irPara, useConsulta } from '../estoque/dados';
 import { CAMPOS_LANCAMENTO, ExtrasDoLancamento } from './Lancamento';
-import { vendaAprovada } from './dados';
+import { useLancamentos, vendaAprovada } from './dados';
 
 const APROVADAS = ['Aprovado', 'Parcialmente aprovado'];
 const soma = (xs: Record<string, unknown>[]) => cents(xs.reduce((t, x) => t + (typeof x.valor === 'number' ? x.valor : 0), 0));
@@ -28,8 +28,10 @@ function Cartao({ rotulo, valor, nota }: { rotulo: string; valor: string; nota?:
 
 export function FinanceiroPorProjeto() {
   const consulta = useConsulta();
-  const lancamentos = useTabela('lancamentos');
+  const lancamentos = useLancamentos();
   const producao = useTabela('producao');
+  const clientes = useTabela('clientes');
+  const nomeDoCliente = (id: unknown) => String(clientes.lista.find((c) => c.id === id)?.nome ?? '—');
   const conexao = useConexao();
   const { lista: orcamentos } = useOrcamentos();
   const hoje = hojeEmSaoPaulo();
@@ -72,6 +74,7 @@ export function FinanceiroPorProjeto() {
             <table className="tabela">
               <thead>
                 <tr>
+                  <th>Cliente</th>
                   <th>Projeto</th>
                   <th>Aprovado em</th>
                   <th>Venda</th>
@@ -85,7 +88,10 @@ export function FinanceiroPorProjeto() {
                 {projetos.map((x) => (
                   <tr key={x.o.orcamento.id} className="clicavel" onClick={() => irPara('financeiro', { aba: 'porprojeto', projeto: x.o.orcamento.id })}>
                     <td>
-                      <strong>{tituloOrcamento(x.o.orcamento)}</strong>
+                      <strong>{nomeDoCliente(x.o.orcamento.cliente_id)}</strong>
+                    </td>
+                    <td>
+                      {tituloOrcamento(x.o.orcamento)}
                     </td>
                     <td>{dataBr(x.o.orcamento.data_aprovacao)}</td>
                     <td className="valor">{reais(vendaAprovada(x.o))}</td>
@@ -189,7 +195,8 @@ export function FinanceiroPorProjeto() {
           ← Projetos
         </button>
       </p>
-      <h2>{tituloOrcamento(orc)}</h2>
+      <h2>{nomeDoCliente(orc.cliente_id)}</h2>
+      <p className="lead">{tituloOrcamento(orc)}</p>
       <p className="fino">
         Aprovado em {dataBr(orc.data_aprovacao)} · venda {reais(vendaAprovada(p.o))}
         {projetoProducao ? <> · <a href={`#/producao?id=${projetoProducao.id}`}>abrir na produção</a></> : ''}

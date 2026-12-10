@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { useTabela } from '../../dados';
+import { noFinanceiro } from '../../../regras/financeiro';
 import { approvedQuoteSale } from '../../../regras/nucleo/custos';
 import { calcularFinancas, useProjetos, type Projeto } from '../Producao';
 import type { Orcamento } from '../orcamentos/dados';
@@ -35,3 +36,10 @@ export function useResumoDosProjetos() {
 
 export const anosDe = (datas: unknown[], atual: string) =>
   [...new Set([atual, ...datas.map((d) => (typeof d === 'string' ? d.slice(0, 4) : '')).filter((a) => /^\d{4}$/.test(a))])].sort().reverse();
+
+/** Lançamentos do financeiro: só os datados de 1º de dezembro de 2026 em diante. */
+export function useLancamentos(ativo = true) {
+  const t = useTabela('lancamentos', ativo);
+  const lista = useMemo(() => t.lista.filter(noFinanceiro), [t.lista]);
+  return { ...t, lista };
+}

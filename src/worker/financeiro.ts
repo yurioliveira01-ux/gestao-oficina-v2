@@ -6,6 +6,7 @@
 
 import { alterar, criar, excluir, registrarGancho, restaurar, type Contexto } from './registros';
 import { hojeEmSaoPaulo } from '../regras';
+import { FINANCEIRO_DESDE } from '../regras/financeiro';
 import { valorLiquido, recebimentosDaAprovacao, despesasDeMaterial, despesaDeExtra, type DespesaAutomatica } from '../regras/lancamentos-automaticos';
 import type { Registro } from '../shared/tabelas';
 
@@ -53,7 +54,7 @@ interface Existente {
 /** Cria, atualiza ou tira da lista (lixeira) a despesa automática de uma origem. */
 async function manterDespesa(ctx: Contexto, d: DespesaAutomatica, orcamentoId: string | null, ativa: boolean) {
   const c = automatico(ctx);
-  const quer = ativa && d.valor > 0;
+  const quer = ativa && d.valor > 0 && d.vencimento >= FINANCEIRO_DESDE; // antes de 01/12/2026 não entra no financeiro
   let linha = await ctx.env.DB.prepare('SELECT id, versao, excluido_em, valor, descricao, vencimento, orcamento_id FROM lancamentos WHERE chave = ?').bind(d.chave).first<Existente>();
   if (!linha) {
     if (!quer) return;
@@ -109,7 +110,7 @@ export async function lancarRecebimentos(ctx: Contexto, orcamento: Registro): Pr
     prazoDiasUteis: num(orcamento.prazo_dias_uteis),
   });
   const c = automatico(ctx);
-  for (const r of recebimentos) {
+  for (const r of recebimentos.filter((x) => x.vencimento >= FINANCEIRO_DESDE)) {
     await criar(
       c,
       'lancamentos',

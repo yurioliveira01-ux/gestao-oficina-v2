@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { despesaDeExtra, despesasDeMaterial, linhasDePagamento, recebimentosDaAprovacao, somarDias, somarDiasUteis, valorLiquido } from '../../src/regras/lancamentos-automaticos';
 
+import { noFinanceiro } from '../../src/regras/financeiro';
+
+describe('financeiro só a partir de 01/12/2026', () => {
+  it.each([['2026-11-30', false], ['2026-12-01', true], ['2027-01-10', true], [undefined, false]])('vencimento %s → %s', (v, esperado) => expect(noFinanceiro({ vencimento: v })).toBe(esperado));
+});
+
 describe('datas', () => {
   it('soma dias e dias úteis', () => {
     expect(somarDias('2026-12-09', 30)).toBe('2027-01-08');
