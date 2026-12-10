@@ -94,6 +94,9 @@ function vencimentos(forma: string, n: number, aprovadoEm: string, entrega: stri
   return Array.from({ length: n }, (_, k) => somarDias(aprovadoEm, 30 * (k + 1)));
 }
 
+/** Formas em que o dinheiro entra antecipado (de uma vez, descontada a taxa): não se recebe parcela por parcela. */
+export const RECEBIMENTO_ANTECIPADO = ['cartao', 'santander', 'cheque'];
+
 export interface EntradaRecebimentos {
   orcamentoId: string;
   nomeProjeto: string;
@@ -122,10 +125,24 @@ export function recebimentosDaAprovacao(e: EntradaRecebimentos): Recebimento[] {
   partes.forEach((p, ordem) => {
     if (!(p.amount > 0)) return;
     const n = Math.max(1, p.installments || 1);
+    const rotulo = (paymentMethods as Record<string, string>)[p.method] ?? p.method;
+    if (RECEBIMENTO_ANTECIPADO.includes(p.method)) {
+      // Cartão, Santander e cheque: um único recebimento, na data da venda, com o total já líquido da taxa.
+      saida.push({
+        chave: `rec:${e.orcamentoId}:${ordem}:1`,
+        descricao: `${e.nomeProjeto} · ${rotulo}${n > 1 ? ` em ${n}× (recebimento antecipado)` : ''}`,
+        forma: p.method,
+        parcela: null,
+        vencimento: e.aprovadoEm,
+        valor_bruto: p.amount,
+        taxa_valor: p.fee,
+        valor: valorLiquido(p.amount, p.fee, null).valor,
+      });
+      return;
+    }
     const parcelas = dividir(p.amount, n);
     const taxas = dividir(p.fee, n);
     const datas = vencimentos(p.method, n, e.aprovadoEm, entrega, p.grace);
-    const rotulo = (paymentMethods as Record<string, string>)[p.method] ?? p.method;
     parcelas.forEach((bruto, k) => {
       saida.push({
         chave: `rec:${e.orcamentoId}:${ordem}:${k + 1}`,
