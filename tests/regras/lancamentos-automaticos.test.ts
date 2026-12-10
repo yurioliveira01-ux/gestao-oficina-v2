@@ -25,27 +25,29 @@ const parte = (forma: string, tipo_valor: string, valor: number | null, parcelas
 const base = { orcamentoId: 'o1', nomeProjeto: 'Cozinha', aprovadoEm: '2026-12-09', prazoDiasUteis: 60 };
 
 describe('recebimentos da aprovação', () => {
-  it('entrada à vista + saldo no cartão em 3×: o cartão sai líquido da taxa', () => {
+  it('cartão em 3×: um único recebimento antecipado, líquido da taxa, na data da venda', () => {
     const r = recebimentosDaAprovacao({
       ...base,
       orcamento: { pagamento_formato: 'partes' },
       partes: [parte('entrada', 'valor', 2000, 1, 0, 0), parte('cartao', 'saldo', null, 3, 5, 1)],
       venda: 11000,
     });
-    expect(r).toHaveLength(4);
+    expect(r).toHaveLength(2);
     expect(r[0]).toMatchObject({ forma: 'entrada', vencimento: '2026-12-09', valor_bruto: 2000, taxa_valor: 0, valor: 2000, chave: 'rec:o1:0:1' });
-    const cartao = r.slice(1);
-    expect(cartao.map((x) => x.vencimento)).toEqual(['2027-01-08', '2027-02-07', '2027-03-09']);
-    expect(cartao.reduce((t, x) => t + x.valor_bruto, 0)).toBeCloseTo(9000, 2);
-    expect(cartao.reduce((t, x) => t + x.taxa_valor, 0)).toBeCloseTo(450, 2); // 5% de 9.000
-    expect(cartao.reduce((t, x) => t + x.valor, 0)).toBeCloseTo(8550, 2);
-    expect(cartao[0]!.parcela).toBe('1/3');
+    expect(r[1]).toMatchObject({ forma: 'cartao', parcela: null, vencimento: '2026-12-09', valor_bruto: 9000, taxa_valor: 450, valor: 8550, chave: 'rec:o1:1:1' });
+    expect(r[1]!.descricao).toContain('3× (recebimento antecipado)');
   });
 
-  it('boleto Santander respeita a carência', () => {
+  it('boleto Santander também entra de uma vez, sem esperar carência nem parcelas', () => {
     const r = recebimentosDaAprovacao({ ...base, orcamento: { pagamento_formato: 'partes' }, partes: [{ ...parte('santander', 'saldo', null, 2, 10), carencia: 60 }], venda: 1000 });
-    expect(r.map((x) => x.vencimento)).toEqual(['2027-02-07', '2027-03-09']);
-    expect(r.reduce((t, x) => t + x.valor, 0)).toBeCloseTo(900, 2);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ vencimento: '2026-12-09', valor_bruto: 1000, taxa_valor: 100, valor: 900 });
+  });
+
+  it('cheque em várias parcelas entra de uma vez', () => {
+    const r = recebimentosDaAprovacao({ ...base, orcamento: { pagamento_formato: 'partes' }, partes: [parte('cheque', 'saldo', null, 4, 0)], venda: 4000 });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ forma: 'cheque', vencimento: '2026-12-09', valor: 4000 });
   });
 
   it('na entrega usa o prazo em dias úteis', () => {

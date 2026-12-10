@@ -33,16 +33,15 @@ async function orcamentoComPartes() {
 }
 
 describe('aprovação gera as receitas do projeto', () => {
-  it('uma receita por parcela, líquida da taxa, sem descontar imposto', async () => {
+  it('entrada + cartão: o cartão entra antecipado, líquido da taxa, sem descontar imposto', async () => {
     const o = await orcamentoComPartes();
     await alterar('orcamentos', o, { situacao: 'Aprovado', data_aprovacao: '2026-12-09', venda_aprovada: 10000 });
-    const ls = await esperar(() => lancamentosDe(o.id), (x) => x.length === 3);
-    expect(ls).toHaveLength(3);
+    const ls = await esperar(() => lancamentosDe(o.id), (x) => x.length === 2);
+    expect(ls).toHaveLength(2);
     expect(ls.every((l) => l.tipo === 'Receita' && l.situacao === 'Pendente' && l.automatico === true && l.imposto_valor == null)).toBe(true);
     expect(ls.map((l) => [l.forma, l.valor_bruto, l.taxa_valor, l.valor, l.vencimento])).toEqual([
       ['entrada', 2000, 0, 2000, '2026-12-09'],
-      ['cartao', 4000, 200, 3800, '2027-01-08'],
-      ['cartao', 4000, 200, 3800, '2027-02-07'],
+      ['cartao', 8000, 400, 7600, '2026-12-09'], // cartão em 2×: entra de uma vez, líquido da taxa
     ]);
   });
 
@@ -55,16 +54,16 @@ describe('aprovação gera as receitas do projeto', () => {
   it('editar o orçamento depois de aprovado não duplica as receitas', async () => {
     const o = await orcamentoComPartes();
     const a = await alterar('orcamentos', o, { situacao: 'Aprovado', data_aprovacao: '2026-12-09', venda_aprovada: 10000 });
-    await esperar(() => lancamentosDe(o.id), (x) => x.length === 3);
+    await esperar(() => lancamentosDe(o.id), (x) => x.length === 2);
     await alterar('orcamentos', a, { nome_projeto: 'Closet 2' });
     await new Promise((r) => setTimeout(r, 200));
-    expect(await lancamentosDe(o.id)).toHaveLength(3);
+    expect(await lancamentosDe(o.id)).toHaveLength(2);
   });
 
   it('aprovar por vendas (sem acesso ao financeiro) também lança', async () => {
     const o = await orcamentoComPartes();
     await alterar('orcamentos', o, { situacao: 'Aprovado', data_aprovacao: '2026-12-09', venda_aprovada: 10000 }, TAINA);
-    expect((await esperar(() => lancamentosDe(o.id), (x) => x.length === 3)).length).toBe(3);
+    expect((await esperar(() => lancamentosDe(o.id), (x) => x.length === 2)).length).toBe(2);
     expect((await chamar(TAINA, 'GET', '/api/t/lancamentos')).status).toBe(403);
   });
 });
@@ -73,7 +72,7 @@ describe('imposto manual e cheque', () => {
   it('o imposto só entra quando a pessoa informa o percentual, e sai de novo ao limpar', async () => {
     const o = await orcamentoComPartes();
     await alterar('orcamentos', o, { situacao: 'Aprovado', data_aprovacao: '2026-12-09', venda_aprovada: 10000 });
-    const [entrada] = await esperar(() => lancamentosDe(o.id), (x) => x.length === 3);
+    const [entrada] = await esperar(() => lancamentosDe(o.id), (x) => x.length === 2);
     const com = await alterar('lancamentos', entrada, { imposto_percentual: 15 });
     expect([com.imposto_valor, com.valor]).toEqual([300, 1700]);
     const sem = await alterar('lancamentos', com, { imposto_percentual: null });
@@ -97,7 +96,7 @@ describe('a produção alimenta as despesas do projeto', () => {
   async function projeto() {
     const o = await orcamentoComPartes();
     const a = await alterar('orcamentos', o, { situacao: 'Aprovado', data_aprovacao: '2026-12-09', venda_aprovada: 10000 });
-    await esperar(() => lancamentosDe(a.id), (x) => x.length === 3);
+    await esperar(() => lancamentosDe(a.id), (x) => x.length === 2);
     const p = (await esperar(async () => ((await chamar(YURI, 'GET', '/api/t/producao')).corpo.registros as any[]).find((x) => x.orcamento_id === a.id), Boolean)) as any;
     return { o: a, p };
   }

@@ -30,7 +30,7 @@ const R = String(Date.now()).slice(-6);
   await linha.click();
   await y.getByRole('heading', { name: 'Recebimentos' }).waitFor({ timeout: 6000 });
   const texto = await y.locator('main, .pagina').first().innerText();
-  /Entrada \/ Pix/.test(texto) && /Cheque 1\/2/.test(texto) && /Cheque 2\/2/.test(texto) ? ok('entrada e 2 cheques lançados automaticamente') : falha('recebimentos: ' + texto.slice(0, 800));
+  /Entrada \/ Pix/.test(texto) && /Cheque em 2× \(recebimento antecipado\)/.test(texto) && !/Cheque 1\/2/.test(texto) ? ok('entrada e cheques em 1 recebimento antecipado') : falha('recebimentos: ' + texto.slice(0, 800));
   (await y.getByRole('heading', { name: `Cliente ${R}` }).count()) ? ok('o nome do cliente aparece no projeto') : falha('sem nome do cliente no projeto');
   // Despesa de material vinda da produção.
   const prod = (await api('GET', '/api/t/producao')).registros.find((p) => p.orcamento_id === o.id);
@@ -42,7 +42,7 @@ const R = String(Date.now()).slice(-6);
   /MDF e fita de borda/.test(despesas) && /Hora extra/.test(despesas) && /R\$ 3\.000,00/.test(despesas) && /R\$ 120,00/.test(despesas) ? ok('MDF (R$ 3.000) e hora extra (R$ 120) aparecem nas despesas') : falha('despesas: ' + despesas);
   await y.getByRole('heading', { name: 'Notas fiscais e custo real do projeto' }).waitFor({ timeout: 4000 }).then(() => ok('notas fiscais do projeto aparecem no financeiro')).catch(() => falha('sem notas fiscais'));
   // Cheque e imposto manual.
-  await y.locator('tr', { hasText: 'Cheque 1/2' }).first().click();
+  await y.locator('tr', { hasText: 'Cheque em 2×' }).first().click();
   await y.getByRole('heading', { name: 'Cheque', exact: true }).waitFor({ timeout: 4000 }).then(() => ok('campos do cheque aparecem')).catch(() => falha('sem campos do cheque'));
   await y.locator('label', { hasText: 'Número do cheque' }).locator('input').fill('000123');
   await y.locator('label', { hasText: 'Emissor do cheque' }).locator('input').fill('Alfa Móveis Ltda');
@@ -52,9 +52,7 @@ const R = String(Date.now()).slice(-6);
   await y.waitForTimeout(1500);
   const l = (await api('GET', '/api/t/lancamentos')).registros.find((x) => x.chave === `rec:${o.id}:1:1`);
   l && l.cheque_numero === '000123' && l.cheque_emissor === 'Alfa Móveis Ltda' && l.cheque_fornecedor === 'Madeireira Beta' ? ok('cheque gravado com número, emissor e fornecedor') : falha('cheque: ' + JSON.stringify(l));
-  l && l.imposto_valor === 600 && l.valor === 3400 ? ok('imposto de 15% descontado só neste lançamento (R$ 4.000 → R$ 3.400)') : falha('imposto: ' + JSON.stringify(l && [l.imposto_valor, l.valor]));
-  const outro = (await api('GET', '/api/t/lancamentos')).registros.find((x) => x.chave === `rec:${o.id}:1:2`);
-  outro && outro.imposto_valor == null && outro.valor === 4000 ? ok('os outros lançamentos seguem sem imposto') : falha('outro: ' + JSON.stringify(outro));
+  l && l.imposto_valor === 1200 && l.valor === 6800 ? ok('imposto de 15% descontado só neste lançamento (R$ 8.000 → R$ 6.800)') : falha('imposto: ' + JSON.stringify(l && [l.imposto_valor, l.valor]));
   await y.goto(B + '/#/financeiro?aba=caixa');
   await y.waitForTimeout(800);
   (await y.locator('tr', { hasText: `Cliente ${R}` }).count()) ? ok('o nome do cliente aparece no fluxo de caixa') : falha('sem nome do cliente no fluxo de caixa');
