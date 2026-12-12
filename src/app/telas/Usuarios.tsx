@@ -6,7 +6,7 @@ import type { Registro } from '../../shared/tabelas';
 import { dados, useConexao, useTabela } from '../dados';
 import { BarraSalvar, CampoEditavel, mensagemDeErro, useEdicao } from '../componentes/Formulario';
 import { quando, relativo } from '../formato';
-import { api } from '../api';
+import { api, login } from '../api';
 
 interface ResultadoSincronia {
   resultado: 'ok' | 'nao_configurado' | 'falhou';
@@ -104,8 +104,45 @@ function NovoUsuario() {
           Cadastrar
         </button>
       </div>
-      <p className="fino">A pessoa entra com este e-mail: recebe um código na hora ou usa a conta Google.</p>
+      <p className="fino">{login.proprio ? 'Depois de cadastrar, abra a pessoa na lista e gere a senha provisória.' : 'A pessoa entra com este e-mail: recebe um código na hora ou usa a conta Google.'}</p>
     </form>
+  );
+}
+
+/** Login próprio (VPS): o administrador gera uma senha provisória; a pessoa troca no primeiro acesso. */
+function SenhaProvisoria({ id, email }: { id: string; email: string }) {
+  const [senha, setSenha] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [gerando, setGerando] = useState(false);
+  return (
+    <div className="cartao sem-margem">
+      <h3>Senha de acesso</h3>
+      <p className="fino">Gera uma senha provisória para {email}. Ela aparece só uma vez; a pessoa troca no primeiro acesso. Se já estava logada, é desconectada.</p>
+      <button
+        className="secundario"
+        disabled={gerando}
+        onClick={async () => {
+          if (!confirm(`Gerar uma nova senha provisória para ${email}? A senha atual deixa de valer.`)) return;
+          setGerando(true);
+          setErro(null);
+          try {
+            const r = await api<{ senhaProvisoria: string | null }>('POST', `/api/usuarios/${id}/senha`, {});
+            setSenha(r.senhaProvisoria);
+          } catch (e) {
+            setErro(mensagemDeErro(e));
+          }
+          setGerando(false);
+        }}
+      >
+        Gerar senha provisória
+      </button>
+      {senha && (
+        <p className="sucesso" role="status">
+          Senha provisória: <strong style={{ userSelect: 'all', fontFamily: 'monospace' }}>{senha}</strong> — anote e passe à pessoa agora; ela não aparece de novo.
+        </p>
+      )}
+      {erro && <p className="erro" role="alert">{erro}</p>}
+    </div>
   );
 }
 
@@ -130,6 +167,7 @@ function EditarUsuario({ registro, eu, aoFechar }: { registro: Registro; eu: Usu
         {campo('ativo')}
       </div>
       <BarraSalvar edicao={edicao} />
+      {login.proprio && <SenhaProvisoria id={registro.id} email={registro.email as string} />}
       {erro && <p className="erro">{erro}</p>}
       {registro.id !== eu.id && (
         <button
@@ -201,7 +239,7 @@ export function Usuarios({ usuario, avisoAccess }: { usuario: UsuarioAtual; avis
       </div>
       {selecionado && <EditarUsuario key={selecionado.id} registro={selecionado} eu={usuario} aoFechar={() => setAberto(null)} />}
       <NovoUsuario />
-      <ConferirAccess />
+      {!login.proprio && <ConferirAccess />}
     </section>
   );
 }

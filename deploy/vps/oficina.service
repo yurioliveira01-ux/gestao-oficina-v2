@@ -1,0 +1,26 @@
+# /etc/systemd/system/oficina.service
+[Unit]
+Description=Oficina - Gestão (servidor do sistema)
+After=network.target
+
+[Service]
+Type=simple
+User=oficina
+Group=oficina
+WorkingDirectory=/opt/oficina
+EnvironmentFile=/etc/oficina/oficina.env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /opt/oficina/dist/vps/principal.mjs
+Restart=always
+RestartSec=3
+# Endurecimento: o serviço só enxerga o que precisa.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/oficina
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

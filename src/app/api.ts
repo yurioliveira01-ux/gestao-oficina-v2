@@ -64,7 +64,19 @@ export function entrarComoDev(email: string) {
   document.cookie = `dev_email=${encodeURIComponent(email)}; path=/; SameSite=Strict`;
 }
 
-export function sair() {
+/** Na VPS o login é próprio (e-mail e senha); o servidor avisa em /api/eu e no 401. */
+export const login = { proprio: false };
+
+export async function sair() {
+  if (login.proprio) {
+    try {
+      await api('POST', '/api/sair', {});
+    } catch {
+      // mesmo sem resposta, volta para a tela de entrada
+    }
+    location.reload();
+    return;
+  }
   if (ehLocal()) {
     document.cookie = 'dev_email=; path=/; max-age=0';
     location.reload();

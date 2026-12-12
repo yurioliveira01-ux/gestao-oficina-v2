@@ -13,15 +13,19 @@
     "publicar": "node scripts/publicar.mjs",
     "test": "vitest run",
     "dados:teste": "bash scripts/dados-de-teste.sh",
-    "icones": "node scripts/gerar-icones.cjs"
+    "icones": "node scripts/gerar-icones.cjs",
+    "build:vps": "vite build && esbuild src/vps/principal.ts src/vps/senha-cli.ts src/vps/importar-d1.ts src/vps/impressao.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist/vps --out-extension:.js=.mjs",
+    "iniciar:vps": "node dist/vps/principal.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
     "fflate": "^0.8.3",
     "hono": "^4.13.23",
     "jose": "^6.2.18",
     "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
@@ -30,8 +34,11 @@
     "@types/node": "^22.20.7",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.3.0",
+    "esbuild": "^0.28.2",
     "playwright": "1.63.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vite": "^8.4.0",
     "vitest": "^4.1.12",

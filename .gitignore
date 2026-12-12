@@ -14,3 +14,6 @@ backup*.json
 !.dev.vars.exemplo
 playwright-report/
 undefined/
+
+# Dados da VPS em teste local
+/dados/

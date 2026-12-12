@@ -14,11 +14,11 @@ describe('banco de dados', () => {
     }
   });
 
-  it('não tem tabelas fora da definição (além do histórico e da trava)', async () => {
+  it('não tem tabelas fora da definição (além do histórico, da trava e do login próprio)', async () => {
     const { results } = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations'",
     ).all<{ name: string }>();
-    expect(results.map((t) => t.name).sort()).toEqual([...NOMES_TABELAS, 'historico', '_conferencia'].sort());
+    expect(results.map((t) => t.name).sort()).toEqual([...NOMES_TABELAS, 'historico', '_conferencia', 'credenciais', 'sessoes'].sort());
   });
 
   it('toda ligação aponta para uma tabela que existe', () => {

@@ -7,10 +7,14 @@ export interface Env {
   SALA: DurableObjectNamespace<Sala>;
   ASSETS?: Fetcher;
 
-  /** producao = exige o login do Access; dev/teste = aceita o e-mail no cabeçalho X-Dev-Email. */
-  MODO: 'producao' | 'dev' | 'teste';
+  /** producao = exige o login do Access; vps = login próprio (e-mail e senha); dev/teste = aceita o e-mail no cabeçalho X-Dev-Email. */
+  MODO: 'producao' | 'vps' | 'dev' | 'teste';
   ACCESS_EQUIPE: string;
   ACCESS_AUD: string;
+  /** VPS: "0" desliga o atributo Secure do cookie (só para testar em http sem localhost). */
+  COOKIE_SEGURO?: string;
+  /** Voltas do PBKDF2 da senha (padrão 600000; testes usam menos). */
+  SENHA_VOLTAS?: string;
   /** Segredo: e-mails que viram administradores no primeiro acesso (separados por vírgula). */
   ADMINS_INICIAIS?: string;
 

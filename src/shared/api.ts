@@ -15,9 +15,13 @@ export interface UsuarioAtual {
 
 export interface RespostaEu {
   usuario: UsuarioAtual;
-  modo: 'producao' | 'dev' | 'teste';
+  modo: 'producao' | 'vps' | 'dev' | 'teste';
   /** O grupo de login do Access acompanha a tela Usuários sozinho (precisa do segredo CF_API_TOKEN). */
   sincroniaAccess: boolean;
+  /** Login próprio (VPS): a tela mostra sair/trocar senha em vez do Access. */
+  loginProprio?: boolean;
+  /** Senha provisória: a pessoa precisa trocar antes de usar o sistema. */
+  trocarSenha?: boolean;
 }
 
 export interface RespostaLista {

@@ -2,7 +2,8 @@ import { lazy as lazyReact, Suspense, type ComponentType, useEffect, useState, u
 import type { RespostaEu, UsuarioAtual } from '../shared/api';
 import { NOME_PERFIL } from '../shared/opcoes';
 import { TELAS, telaInicial, telasDoPerfil, type IdTela } from '../shared/permissoes';
-import { api, ehLocal, entrarComoDev, ErroDaApi, sair } from './api';
+import { api, ehLocal, entrarComoDev, ErroDaApi, login, sair } from './api';
+import { TelaLogin, TelaTrocarSenha, TrocarSenhaJanela } from './telas/Login';
 import { dados, useConexao, useSessaoEncerrada } from './dados';
 import { Icone } from './componentes/Icone';
 import { EmBreve } from './telas/EmBreve';
@@ -60,6 +61,8 @@ const Importar = lazy(() => import('./telas/Importar'), 'Importar');
 type Sessao =
   | { estado: 'carregando' }
   | { estado: 'entrar' }
+  | { estado: 'login' }
+  | { estado: 'trocar_senha' }
   | { estado: 'sem_acesso'; email?: string; mensagem: string }
   | { estado: 'erro'; mensagem: string }
   | { estado: 'pronto'; usuario: UsuarioAtual; modo: RespostaEu['modo']; sincroniaAccess: boolean };
@@ -82,11 +85,19 @@ export function App() {
   useEffect(() => {
     api<RespostaEu>('GET', '/api/eu')
       .then((r) => {
+        login.proprio = Boolean(r.loginProprio);
+        if (r.trocarSenha) {
+          setSessao({ estado: 'trocar_senha' });
+          return;
+        }
         setSessao({ estado: 'pronto', usuario: r.usuario, modo: r.modo, sincroniaAccess: r.sincroniaAccess });
         dados.iniciar();
       })
       .catch((e) => {
-        if (e instanceof ErroDaApi && e.status === 401 && ehLocal()) setSessao({ estado: 'entrar' });
+        if (e instanceof ErroDaApi && e.status === 401 && e.corpo.loginProprio) {
+          login.proprio = true;
+          setSessao({ estado: 'login' });
+        } else if (e instanceof ErroDaApi && e.status === 401 && ehLocal()) setSessao({ estado: 'entrar' });
         else if (e instanceof ErroDaApi && (e.status === 403 || e.status === 401))
           setSessao({ estado: 'sem_acesso', email: e.corpo.email as string | undefined, mensagem: e.message });
         else setSessao({ estado: 'erro', mensagem: e instanceof Error ? e.message : 'Erro ao abrir o sistema.' });
@@ -95,6 +106,8 @@ export function App() {
 
   if (sessao.estado === 'carregando') return <TelaCentral titulo="Abrindo…" />;
   if (sessao.estado === 'entrar') return <EntrarDesenvolvimento />;
+  if (sessao.estado === 'login') return <TelaLogin />;
+  if (sessao.estado === 'trocar_senha') return <TelaTrocarSenha />;
   if (sessao.estado === 'sem_acesso')
     return (
       <TelaCentral titulo="Sem acesso">
@@ -193,6 +206,7 @@ const PRINCIPAIS_CELULAR: Partial<Record<UsuarioAtual['perfil'], IdTela[]>> = {
 function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; modo: RespostaEu['modo']; sincroniaAccess: boolean }) {
   const rota = useSyncExternalStore(assinarRota, lerRota);
   const [menuAberto, setMenuAberto] = useState(false);
+  const [trocandoSenha, setTrocandoSenha] = useState(false);
   const telas = telasDoPerfil(usuario.perfil);
   const atual = (telas.find((t) => t.id === rota)?.id ?? telaInicial(usuario.perfil)) as IdTela;
   const tela = TELAS.find((t) => t.id === atual)!;
@@ -206,6 +220,7 @@ function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; 
   return (
     <div className="estrutura">
       <AvisoConexao />
+      {trocandoSenha && <TrocarSenhaJanela aoFechar={() => setTrocandoSenha(false)} />}
       <header className="topo">
         <button className="so-celular icone-botao" aria-label="Abrir menu" onClick={() => setMenuAberto(true)}>
           <Icone nome="menu" />
@@ -219,6 +234,11 @@ function Estrutura({ usuario, modo, sincroniaAccess }: { usuario: UsuarioAtual; 
           <span className="nome">{usuario.nome}</span>
           <span className="perfil">{NOME_PERFIL[usuario.perfil]}</span>
         </div>
+        {login.proprio && (
+          <button className="link" onClick={() => setTrocandoSenha(true)}>
+            Trocar senha
+          </button>
+        )}
         <button className="icone-botao" aria-label="Sair" title="Sair" onClick={sair}>
           <Icone nome="sair" />
         </button>

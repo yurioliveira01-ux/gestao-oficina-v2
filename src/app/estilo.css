@@ -613,3 +613,7 @@ h3 { font-size: 0.98rem; text-transform: none; letter-spacing: 0; color: var(--t
 
 .botao-grande.retorno .sinal { color: var(--acento-forte); }
 .botao-grande.ajuste .sinal { color: var(--acento-forte); }
+
+/* Janela simples (troca de senha) */
+.janela-fundo { position: fixed; inset: 0; background: rgb(20 15 10 / 45%); z-index: 60; display: grid; place-items: center; padding: 16px; }
+.janela { width: min(440px, 100%); margin: 0; }

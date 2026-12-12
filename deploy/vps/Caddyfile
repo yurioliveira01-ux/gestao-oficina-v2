@@ -1,0 +1,13 @@
+# /etc/caddy/Caddyfile  (o Caddy cuida do HTTPS e renova o certificado sozinho)
+gestao.oficinamoveisplanejados.com.br {
+	encode zstd gzip
+	# Limite de upload (fotos de nota, anexos).
+	request_body {
+		max_size 30MB
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:3000
+}

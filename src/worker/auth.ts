@@ -8,6 +8,7 @@ import type { Context, Next } from 'hono';
 import type { AppEnv, Env } from './env';
 import type { UsuarioAtual } from '../shared/api';
 import { PERFIS, type Perfil } from '../shared/opcoes';
+import { sessaoDaRequisicao } from './login-proprio';
 
 const chavesPorEquipe = new Map<string, JWTVerifyGetKey>();
 
@@ -65,6 +66,8 @@ export async function emailDaRequisicao(req: Request, env: Env): Promise<string 
     const email = req.headers.get('X-Dev-Email') ?? lerCookie(req.headers.get('Cookie'), 'dev_email');
     return email?.includes('@') ? email.trim().toLowerCase() : null;
   }
+  // VPS: login próprio (cookie de sessão).
+  if (env.MODO === 'vps') return (await sessaoDaRequisicao(req, env))?.email ?? null;
   if (!env.ACCESS_EQUIPE || !env.ACCESS_AUD) return null; // sem configuração, ninguém entra
   const token = req.headers.get('Cf-Access-Jwt-Assertion') ?? lerCookie(req.headers.get('Cookie'), 'CF_Authorization');
   if (!token) return null;
@@ -131,8 +134,12 @@ export async function carregarUsuario(env: Env, email: string): Promise<LinhaUsu
 
 /** Middleware: só passa quem está na tabela de usuários e ativo. */
 export async function exigirLogin(c: Context<AppEnv>, next: Next) {
-  const email = await emailDaRequisicao(c.req.raw, c.env);
-  if (!email) return c.json({ erro: 'nao_autenticado', mensagem: 'Entre com o seu e-mail para usar o sistema.' }, 401);
+  const sessaoPropria = c.env.MODO === 'vps' ? await sessaoDaRequisicao(c.req.raw, c.env) : null;
+  const email = c.env.MODO === 'vps' ? (sessaoPropria?.email ?? null) : await emailDaRequisicao(c.req.raw, c.env);
+  if (!email) return c.json({ erro: 'nao_autenticado', mensagem: 'Entre com o seu e-mail e a senha para usar o sistema.', loginProprio: c.env.MODO === 'vps' }, 401);
+  // Senha provisória: enquanto não trocar, só pode ver quem é, trocar a senha e sair.
+  if (sessaoPropria?.trocarSenha && !['/api/eu', '/api/minha-senha', '/api/sair'].includes(c.req.path))
+    return c.json({ erro: 'trocar_senha', mensagem: 'Troque a senha provisória para continuar.' }, 403);
   const linha = await carregarUsuario(c.env, email);
   if (!linha || !linha.ativo || !PERFIS.includes(linha.perfil))
     return c.json({ erro: 'sem_acesso', mensagem: 'Este e-mail não tem acesso. Fale com um administrador.', email }, 403);

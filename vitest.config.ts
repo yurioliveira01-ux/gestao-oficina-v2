@@ -17,6 +17,15 @@ export default defineConfig(async () => {
           },
         },
         {
+          // O sistema rodando no Node, como na VPS (banco SQLite, arquivos em disco, login próprio).
+          test: {
+            name: 'vps',
+            include: ['tests/vps/**/*.test.ts'],
+            environment: 'node',
+            testTimeout: 30_000,
+          },
+        },
+        {
           plugins: [
             cloudflareTest({
               wrangler: { configPath: './wrangler.jsonc' },
