@@ -17,7 +17,13 @@ Objetivo: levar o sistema de gestão da Cloudflare para a VPS **sem perder nenhu
 
 O sistema depende de **8 pontos** da Cloudflare (`env.DB`, `env.ARQUIVOS`, `env.SALA`, `env.AI`, Access, token da API, cron, assets). Todos têm substituto direto.
 
-## 2. Decisões que preciso de você
+## 2. Decisões
+
+**Já decididas (12/12):**
+- **Login próprio** (opção B): o sistema passa a ter o próprio login, sem Cloudflare Access. Acrescenta a etapa 1b (abaixo).
+- **VPS:** HostGator, plano "4 NVMe" (a confirmar: vCPU, RAM, disco e se tem acesso root por SSH).
+
+**Ainda abertas:** domínio (item 3) e janela do corte (item 4). Itens 1 e 2 abaixo ficam como registro.
 
 1. **Login.** Duas opções:
    - **A (recomendada para começar):** manter o Cloudflare Access na frente, usando um Cloudflare Tunnel gratuito (`cloudflared` na VPS). O login continua igual, nenhum usuário muda de senha, e só os dados saem da Cloudflare.
@@ -39,6 +45,16 @@ O sistema depende de **8 pontos** da Cloudflare (`env.DB`, `env.ARQUIVOS`, `env.
 - Servidor Node que serve `/api/*` e as telas.
 - Cron de backup no Linux.
 - Rodar os testes existentes (535) contra o novo servidor.
+
+**Etapa 1b — Login próprio**
+- Tabela de credenciais no próprio banco, ligada à tabela de usuários que já existe (e-mails e perfis atuais são mantidos).
+- Senha guardada só como hash forte (Argon2id ou scrypt), nunca em texto.
+- Sessão por cookie seguro (HttpOnly, Secure, SameSite), com expiração e botão de sair.
+- Limite de tentativas e bloqueio temporário contra chute de senha.
+- Primeira entrada: o administrador cria o usuário e o usuário define a senha por link de uso único. Redefinição de senha pelo administrador.
+- Opcional recomendado: segundo fator (código no app autenticador) para os perfis de administrador, já que o sistema guarda CPF e finanças.
+- A matriz de permissões (`src/shared/permissoes.ts`) e o registro de quem fez cada alteração continuam iguais.
+- Testes de segurança novos (senha errada, sessão vencida, tentativa em excesso, acesso sem login).
 
 **Etapa 2 — Ensaio com uma cópia (o sistema atual segue valendo)**
 - Exportar o banco da Cloudflare (`wrangler d1 export`) e copiar todos os arquivos do R2 (`rclone`).
