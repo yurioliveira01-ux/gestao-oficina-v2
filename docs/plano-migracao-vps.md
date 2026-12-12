@@ -23,7 +23,9 @@ O sistema depende de **8 pontos** da Cloudflare (`env.DB`, `env.ARQUIVOS`, `env.
 - **Login próprio** (opção B): o sistema passa a ter o próprio login, sem Cloudflare Access. Acrescenta a etapa 1b (abaixo).
 - **VPS:** HostGator, plano "4 NVMe" (a confirmar: vCPU, RAM, disco e se tem acesso root por SSH).
 
-**Ainda abertas:** domínio (item 3) e janela do corte (item 4). Itens 1 e 2 abaixo ficam como registro.
+- **Domínio:** oficinamoveisplanejados.com.br. O site corporativo vai usar o endereço principal, então o sistema ficaria em um subdomínio (proposta: `gestao.oficinamoveisplanejados.com.br`, a confirmar).
+
+**Ainda abertas:** subdomínio exato e quem controla o DNS (item 3) e janela do corte (item 4). Itens 1 e 2 abaixo ficam como registro.
 
 1. **Login.** Duas opções:
    - **A (recomendada para começar):** manter o Cloudflare Access na frente, usando um Cloudflare Tunnel gratuito (`cloudflared` na VPS). O login continua igual, nenhum usuário muda de senha, e só os dados saem da Cloudflare.
