@@ -2,13 +2,15 @@
 
 Ver o plano geral em `docs/plano-migracao-vps.md`. Este arquivo é o roteiro de comandos.
 Requisitos da VPS: Linux (Ubuntu 22.04/24.04), acesso root por SSH, 2 GB de RAM ou mais, Node.js **22.13 ou mais novo**.
+A VPS contratada: HostGator "OCI NVMe 4" (2 vCPU, 4 GB de RAM, 100 GB), IP 143.95.0.91, SSH na porta **22022**, usuário root. Quando este roteiro disser `ssh` ou `rsync`, use `-p 22022` (rsync: `-e 'ssh -p 22022'`).
 
 ## 1. Preparar a VPS (uma vez)
 ```bash
 adduser --disabled-password --gecos "" oficina
 apt update && apt install -y ufw fail2ban unattended-upgrades rclone debian-keyring debian-archive-keyring curl
 # Node 22 (NodeSource) e Caddy (repositório oficial): siga as instruções oficiais de cada um
-ufw allow 22 && ufw allow 80 && ufw allow 443 && ufw enable
+# ATENÇÃO: nesta VPS (HostGator) o SSH usa a porta 22022, não a 22. Liberar a 22022 ANTES de ligar o firewall, ou você se tranca para fora.
+ufw allow 22022/tcp && ufw allow 80 && ufw allow 443 && ufw enable
 mkdir -p /opt/oficina /var/lib/oficina /etc/oficina
 chown oficina:oficina /var/lib/oficina
 ```
